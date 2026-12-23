@@ -18,6 +18,7 @@ export async function PATCH(
       humanReviewNote?: string;
       route?: string;
       marketingPaused?: boolean;
+      pauseJourney?: boolean;
     };
     const db = await ensureDbReady();
     const [existing] = await db
@@ -46,16 +47,23 @@ export async function PATCH(
       patch.route=body.route; patch.marketingPaused=body.marketingPaused!==false;
     }
 
+    // Founder pause: stops every next message. Resume never restarts someone who opted out or needs care.
+    if (typeof body.pauseJourney === "boolean") {
+      if (body.pauseJourney) { patch.marketingPaused = true; patch.pauseReason = "Paused by founder"; }
+      else if (!existing.unsubscribedAt && existing.pauseReason === "Paused by founder") { patch.marketingPaused = false; patch.pauseReason = null; }
+    }
     await db.update(schema.leads).set(patch).where(eq(schema.leads.id, id));
 
     await db.insert(schema.events).values({
       leadId: id,
-      eventType: typeof body.becameBuyer === "boolean" ? "buyer_outcome_marked" : "human_review_updated",
+      eventType: typeof body.becameBuyer === "boolean" ? "buyer_outcome_marked" : typeof body.pauseJourney === "boolean" ? (body.pauseJourney ? "journey_paused" : "journey_resumed") : "human_review_updated",
       actor: "human",
       summary:
         typeof body.becameBuyer === "boolean"
           ? `${existing.name} ${body.becameBuyer ? "marked as buyer (demo) — feeds Loop 2 thresholds!" : "unmarked as buyer."}`
-          : `Human updated review for ${existing.name}${body.route ? ` → route: ${body.route}` : ""}.`,
+          : typeof body.pauseJourney === "boolean"
+            ? `Founder ${body.pauseJourney ? "paused" : "resumed"} ${existing.name}'s journey.`
+            : `Human updated review for ${existing.name}${body.route ? ` → route: ${body.route}` : ""}.`,
       detailJson: body as Record<string, unknown>,
     });
 

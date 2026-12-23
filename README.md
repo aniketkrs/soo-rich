@@ -27,6 +27,18 @@ No key, remote database, public host or platform account is required. It uses po
 
 [One-page brief](docs/write-up.md) · [Sample card](docs/sample-card.png) · [Link preview](docs/sample-link.png) · [AI and rules](http://127.0.0.1:3417/ai-vs-rules) · [Live test](http://127.0.0.1:3417/playground)
 
+
+## Two separate screens
+
+* **User screen** (`/`, `/result/[token]`, `/confirm/[token]`, `/unsubscribe/[token]`): mobile first, built from the Pencil reference (Night 01 to 20). One question per screen, a moon sleep score, a personal line from the person's own words, a product-free one-minute ritual, a share card without score or private words, My journey, the Night 2 check-in, and calm states for paused, opted out, missing link, loading and errors. It reads only `/api/me/[token]`, which carries no intent score, route, flags or drafts. "Continue without email" shows a private result computed on the phone; nothing is saved.
+* **Founder desk** (`/dashboard` and the rest): desktop, private. Overview with what needs attention and sign-up quality, People with stage filters, Person detail (score, own words, answers, permission, timeline, Night 2 reply, why the next step was prepared, the draft marked Not sent yet, Approve and send, Hold for now, Edit first, Pause journey, Mark as buyer, demo clock, delete data), Approval queue, Replies, Safety review, and every earlier tool under The system. The desk never links to the user screen.
+
+The five Pencil questions map onto the existing scored answers (see `src/lib/ui/questions.ts`), so scoring is unchanged. "Do you wake up during the night?" is saved as `night_waking` for the founder and is not scored.
+
+## Vercel AI Gateway and real email
+
+Copy `.env.example` to `.env.local`. Set `AI_GATEWAY_API_KEY` and the gateway (AI SDK, model `AI_GATEWAY_MODEL`, default the free `nvidia/nemotron-3.5-lightning-free`) becomes the default for every AI job. A person's words reach it only if they tick the optional AI box on the form; otherwise rules read them. Set `BREVO_API_KEY` and a verified `BREVO_SENDER_EMAIL` to send the welcome email and every approved email for real through Brevo. Without them, emails stay local previews. `EMAIL_ALLOWLIST` limits real mail to listed addresses while testing. Sample (seed) people never get real mail. Email links point to 127.0.0.1:3417, so they open only on this Mac.
+
 ## Optional model connections
 
 Start with [Connections](http://127.0.0.1:3417/connections). The app starts each server session in local mode. Choose one provider for everything or assign different ones to intent, message drafting, claim checks, reply tags and the digest.

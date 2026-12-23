@@ -3,7 +3,7 @@ import {connect,disconnect,routeJobs,signIn,view} from "@/lib/ai/cloud";
 import {providers,jobs} from "@/lib/ai/providers";
 
 export const dynamic="force-dynamic";
-const remote=z.enum(["gemini","openai","anthropic","codex","claude"]);
+const remote=z.enum(["gemini","openai","anthropic","codex","claude","gateway"]);
 const event=z.discriminatedUnion("action",[
   z.object({action:z.literal("connect"),provider:remote,model:z.string().trim().max(90).regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$|^$/),key:z.string().trim().max(4096).optional(),consent:z.literal(true)}),
   z.object({action:z.literal("login"),provider:z.enum(["codex","claude"])}),
@@ -16,7 +16,7 @@ function result(data:object,status=200){
 export async function GET(){return result(await view())}
 export async function POST(req:Request){
   const host=req.headers.get("host");
-  if(!["127.0.0.1:3417","localhost:3417"].includes(host||"")||req.headers.get("origin")!=="http://"+host||req.headers.get("x-soo-settings")!=="1"||!req.headers.get("content-type")?.startsWith("application/json"))return result({error:"Use the local Connections screen."},403);
+  if(!["127.0.0.1:3417","localhost:3417"].includes(host||"")||!(req.headers.get("origin")==="http://"+host||(["null",null].includes(req.headers.get("origin"))&&req.headers.get("sec-fetch-site")==="same-origin"))||req.headers.get("x-soo-settings")!=="1"||!req.headers.get("content-type")?.startsWith("application/json"))return result({error:"Use the local Connections screen."},403);
   const parsed=event.safeParse(await req.json().catch(()=>null));
   if(!parsed.success)return result({error:"Check your model, usage limits and permission."},400);
   const input=parsed.data;

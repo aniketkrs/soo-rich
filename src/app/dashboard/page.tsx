@@ -1,608 +1,151 @@
 "use client";
-
-import { useState, useEffect, useCallback } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
-import { LiveCountersBar, type LiveMetrics } from "@/components/LiveCountersBar";
-import { ActorBadge, FlagPill, RouteBadge } from "@/components/Badge";
-import { ARCHETYPES, PRODUCTS, type ArchetypeId, type ProductId } from "@/lib/domain/catalog";
-import { formatShortDate } from "@/lib/utils";
-import {
-  Search,
-  Check,
-  Edit3,
-  XCircle,
-  ExternalLink,
-  RefreshCw,
-  ShoppingBag,
-  FastForward,
-  Sparkles,
-  Package,
-} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Package, RefreshCw } from "lucide-react";
+import { FounderShell } from "@/components/founder/FounderShell";
+import { useDesk, api } from "@/components/founder/useDesk";
+import { STAGE_LABEL, stageOf, ago, KIND_WORDS, type LeadRow } from "@/lib/ui/stage";
+import { PRODUCTS, type ProductId } from "@/lib/domain/catalog";
+import { quoteOf } from "@/lib/ui/ritual";
 
-interface LeadRow {
-  id: string;
-  publicToken: string;
-  name: string;
-  email: string;
-  city: string | null;
-  pincode: string | null;
-  language: string;
-  archetype: ArchetypeId;
-  sleepScore: number;
-  intentScore: number;
-  confidence: number;
-  reasons: string[];
-  flags: string[];
-  route: string;
-  routeReason: string;
-  bestFirstProduct: ProductId;
-  becameBuyer: boolean;
-  needsHumanReview: boolean;
-  marketingPaused: boolean;
-  aiPending: boolean;
-  aiMode: string;
-  promptVersion: string;
-  isSeed: boolean;
-  isSpam: boolean;
-  deletedAt: string | null;
-  journeyStage: string;
-  referralCount: number;
-  createdAt: string;
-  pendingMessage: {
-    id: string;
-    kind: string;
-    subject: string | null;
-    body: string;
-    claimCheckPassed: boolean;
-    claimCheckReason: string;
-  } | null;
-}
+export default function OverviewPage() {
+  const router = useRouter();
+  const [realOnly, setRealOnly] = useState(false);
+  const { leads, replies, metrics, error, reload, joined } = useDesk(realOnly);
 
-export default function DashboardPage() {
-  const [leads, setLeads] = useState<LeadRow[]>([]);
-  const [metrics, setMetrics] = useState<LiveMetrics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<LeadRow | null>(null);
-  const [liveAlert, setLiveAlert] = useState<string | null>(null);
-  const [editBody, setEditBody] = useState("");
-  const [feedbackReason, setFeedbackReason] = useState("");
-  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const fetchAll = useCallback(async () => {
-    const [lRes, mRes] = await Promise.all([
-      fetch(`/api/leads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(search)}`, {
-        cache: "no-store",
-      }),
-      fetch("/api/metrics", { cache: "no-store" }),
-    ]);
-    if (lRes.ok) {
-      const lj = await lRes.json();
-      setLeads(lj.leads || []);
-      setSelected(s=>s ? lj.leads.find((l:LeadRow)=>l.id===s.id)??null:null);
-    }
-    if (mRes.ok) {
-      const mj = await mRes.json();
-      setMetrics(mj);
-    }
-    setLoading(false);
-  }, [filter, search]);
-
-  useEffect(() => {
-    fetchAll();
-  }, [fetchAll, refreshKey]);
-
-  // Real-time Server-Sent Events stream!
-  useEffect(() => {
-    const es = new EventSource("/api/stream");
-    es.onmessage = (ev) => {
-      try {
-        const payload = JSON.parse(ev.data) as {
-          type: string;
-          event?: { eventType: string; summary: string };
-        };
-        if(payload.type==="connected")setRefreshKey(k=>k+1);
-        if (payload.type === "event" && payload.event) {
-          setRefreshKey(k=>k+1);
-          if (
-            ["lead_created", "lead_merged", "reply_received", "high_intent_alert", "distress_alert"].includes(
-              payload.event.eventType
-            )
-          ) {
-            setLiveAlert(payload.event.summary);
-            setTimeout(() => setLiveAlert(null), 9000);
-          }
-        }
-      } catch {}
+  const sum = useMemo(() => {
+    const rows = leads ?? [];
+    const day = Date.now() - 86400000;
+    const leadIds = new Set(rows.map((l) => l.id));
+    const openReplies = replies.filter((r) => leadIds.has(r.leadId) && r.draftStatus === "pending" && (r.isComplaint || r.isDeliveryDelay || r.isSimpleQuestion));
+    return {
+      fresh: rows.filter((l) => new Date(l.createdAt).getTime() > day).length,
+      waiting: rows.filter((l) => l.pendingMessage).length,
+      replies: openReplies.length,
+      paused: rows.filter((l) => stageOf(l) === "paused").length,
+      out: rows.filter((l) => l.unsubscribedAt).length,
+      buyers: rows.filter((l) => l.becameBuyer).length,
+      openReplies,
     };
-    return () => es.close();
-  }, []);
+  }, [leads, replies]);
 
-  async function decideMessage(messageId: string, decision: "approved" | "edited_approved" | "rejected") {
-    setBusy(true);
-    const res = await fetch(`/api/messages/${messageId}/decide`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        decision,
-        editedBody: decision === "edited_approved" ? editBody : undefined,
-        reason: feedbackReason.trim() || (decision === "approved" ? "Approved without edits" : "Updated voice"),
-      }),
-    });
-    setBusy(false);
-    if (!res.ok) {setLiveAlert((await res.json()).error);return}
-    if (res.ok) {
-      setEditingMsgId(null);
-      setFeedbackReason("");
-      setSelected(null);
-      setLiveAlert(`Saved "${decision.replaceAll("_", " ")}" to Loop 1 feedback memory.`);
-      setRefreshKey((k) => k + 1);
-    }
-  }
+  const attention = useMemo(() => {
+    const rows = (leads ?? []).filter((l) => ["waiting", "review"].includes(stageOf(l)));
+    rows.sort((a, b) => Number(b.needsHumanReview && !b.resolvedAt) - Number(a.needsHumanReview && !a.resolvedAt) || +new Date(b.createdAt) - +new Date(a.createdAt));
+    return rows.slice(0, 8);
+  }, [leads]);
 
-  async function toggleBuyer(lead: LeadRow) {
-    setBusy(true);
-    await fetch(`/api/leads/${lead.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ becameBuyer: !lead.becameBuyer }),
-    });
-    setBusy(false);
-    setRefreshKey((k) => k + 1);
-    setSelected((s) => (s && s.id === lead.id ? { ...s, becameBuyer: !lead.becameBuyer } : s));
-  }
+  const m = metrics as null | { highIntentPct?: number; aiVsFounderAgreementPct?: number; costPerLeadUsd?: number; quizCompletions?: number; realLeads?: number; stockState?: Record<string, boolean>; aiProvider?: string; liveEmailConfigured?: boolean };
 
-  async function toggleStock(sku: ProductId) {
-    if (!metrics) return;
-    const next = !(metrics.stockState[sku] ?? true);
-    await fetch("/api/config/stock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productId: sku, inStock: next }),
-    });
-    setRefreshKey((k) => k + 1);
-  }
-
-  async function retryAi(leadId:string){
-    setBusy(true);
-    try {
-      const r=await fetch("/api/leads/"+leadId+"/retry-ai",{method:"POST"});
-      const result=await r.json();
-      setLiveAlert(result.ok?"Read updated by local AI.":result.error);
-      setRefreshKey(k=>k+1);
-    }finally{setBusy(false)}
-  }
-
-  async function quickFastForward(leadId: string, stage: string) {
-    setBusy(true);
-    const res = await fetch(`/api/leads/${leadId}/fast-forward`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage }),
-    });
-    const j = await res.json();
-    setBusy(false);
-    setLiveAlert(j.error || j.summary || `Moved lead to ${stage}`);
-    setRefreshKey((k) => k + 1);
-  }
+  const cards: [string, number, string, string, string][] = [
+    ["New people", sum.fresh, "joined in the last 24 hours", "mint", "/people?stage=new"],
+    ["Waiting approval", sum.waiting, "drafts ready, not sent yet", "gold", "/approvals"],
+    ["Replies need you", sum.replies, "problems and questions", "rose", "/replies"],
+    ["Paused", sum.paused, "no messages going out", "lilac", "/people?stage=paused"],
+    ["Opted out", sum.out, "stopped for good", "", "/people?stage=opted_out"],
+    ["Buyers", sum.buyers, "marked by you", "mint", "/people?stage=buyer"],
+  ];
 
   return (
-    <AppShell wide>
-      <div className="space-y-6">
-        {/* Live Toast Banner */}
-        {liveAlert && (
-          <div role="status" className="sticky top-16 z-30 rounded-2xl border border-[#F3CD87]/50 bg-[#2C2560] px-4 py-3 flex items-center justify-between gap-3 text-sm text-[#FFF6E7]">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#F8D89B] shrink-0" />
-              <span>{liveAlert}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLiveAlert(null)}
-              className="text-xs text-[#F8D89B] hover:underline cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs text-[#9FD1BC]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#9FD1BC] animate-pulse" />
-              Local activity · updates automatically
-            </div>
-            <h1 className="font-serif text-4xl text-[#FFF6E7]">Founder Dashboard</h1>
-            <p className="text-sm text-[#CBC6DE]">
-              New sign-ups appear above the simulated profiles. Approve messages here before they reach the local inbox.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/connections" className="rounded-full border border-white/20 px-4 py-2 text-xs">AI connections</Link>
-            <button
-              type="button"
-              onClick={() => setRefreshKey((k) => k + 1)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#F4E8D6]/16 px-3.5 py-2 text-xs text-[#DDD9EE] hover:border-[#F3CD87]/40 cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </button>
-          </div>
+    <FounderShell>
+      <header className="f-head">
+        <div>
+          <div className="f-eyebrow">Good evening, Kanav</div>
+          <h1>What needs you today</h1>
+          <p>The system reads each sign-up and prepares the next step. Nothing leaves until you say yes.</p>
         </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="f-filter" aria-pressed={!realOnly} onClick={() => setRealOnly(false)}>Everyone (includes sample people)</button>
+          <button className="f-filter" aria-pressed={realOnly} onClick={() => setRealOnly(true)}>Only real sign-ups</button>
+          <button className="f-btn ghost sm" onClick={reload} aria-label="Refresh"><RefreshCw size={14} aria-hidden="true" /></button>
+        </div>
+      </header>
 
-        {metrics?.localStats && <div className="text-sm text-[#CBC6DE] flex gap-x-6 gap-y-2 flex-wrap">
-          <b className="text-[#F8D89B]">This Mac only</b>
-          <span>{metrics.localStats.leads} sign-ups from {metrics.localStats.completions} completed checks</span>
-          <span>{metrics.localStats.high} high intent</span>
-          <span>{metrics.localStats.opens} welcome previews opened</span>
-          <span>Night 2 use · {metrics.localStats.checkIns?metrics.localStats.night2+" of "+metrics.localStats.checkIns+" replies":"no replies yet"}</span>
-        </div>}
-        <div className="text-xs text-[#BBB6D4]">All activity below includes simulated profiles and test labels.</div>
-        <LiveCountersBar refreshKey={refreshKey} initialMetrics={metrics} />
+      {error && <div className="f-why" role="alert" style={{ marginBottom: 16 }}>The desk could not load just now. It will try again in a few seconds.</div>}
 
-        {/* System Health + Cost Cap + Stock Switches */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 card-night rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-            <div>
-              <div className="text-[#BBB6D4]">Estimated API budget used / cap</div>
-              <div className="font-mono text-base text-[#FFF6E7] mt-0.5">
-                ${metrics?.aiSpentTodayUsd.toFixed(4) ?? "0.0000"}{" "}
-                <span className="text-[#B4AECA]">/ ${metrics?.aiDailyBudgetUsd.toFixed(2) ?? "2.00"}</span>
-              </div>
-              <div className="text-[11px] text-[#B6B1CE]">
-                Reserved per lead ·  <span className="font-mono">${metrics?.costPerLeadUsd.toFixed(5) ?? "0.00000"}</span>
-              </div>
-            </div>
-            <div>
-              <div className="text-[#BBB6D4]">Pending approvals</div>
-              <div className="font-mono text-base text-[#F8D89B] mt-0.5">
-                {metrics?.pendingApprovals ?? "—"}
-              </div>
-            </div>
-            <div>
-              <div className="text-[#BBB6D4]">Review queue</div>
-              <Link href="/queue" className="font-mono text-base text-[#F2A799] mt-0.5 block hover:underline">
-                {metrics?.openReviewQueue ?? "—"} open →
-              </Link>
-            </div>
-            <div>
-              <div className="text-[#BBB6D4]">Active mode</div>
-              <div className="font-mono text-[11px] text-[#BCE5D4] mt-1">
-                DB: {metrics?.dbBackend ?? "…"} · AI: {metrics?.aiProvider ?? (metrics?.liveAiConfigured ? "live" : "fallback")} · Email: local inbox
-              </div>
-            </div>
+      <section className="f-cards" aria-label="Today at a glance">
+        {cards.map(([label, n, hint, tone, href]) => (
+          <Link key={label} href={href} className={"f-stat " + tone}>
+            <span>{label}</span>
+            {leads ? <b>{n}</b> : <div className="f-skel" style={{ height: 40, width: 60 }} />}
+            <i>{hint}</i>
+          </Link>
+        ))}
+      </section>
+
+      <div className="f-split" style={{ marginTop: 18 }}>
+        <section className="f-panel" aria-labelledby="attn">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <h2 id="attn">Needs my attention</h2>
+            <Link href="/approvals" className="f-btn ghost sm">Open approval queue <ArrowRight size={14} aria-hidden="true" /></Link>
           </div>
-
-          <div className="lg:col-span-5 card-night rounded-2xl p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs text-[#DDD9EE] font-medium">
-              <Package className="h-3.5 w-3.5 text-[#F3CD87]" />
-              Stock guard (toggle to test out-of-stock reorder)
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(Object.keys(PRODUCTS) as ProductId[]).map((sku) => {
-                const inStock = metrics?.stockState?.[sku] ?? true;
+          {!leads ? (
+            <div className="f-grid" style={{ marginTop: 12 }}>{[0, 1, 2].map((i) => <div key={i} className="f-skel" style={{ height: 58 }} />)}</div>
+          ) : attention.length === 0 && sum.openReplies.length === 0 ? (
+            <div className="f-empty"><b>All clear.</b>Nothing is waiting for you right now.</div>
+          ) : (
+            <div>
+              {sum.openReplies.slice(0, 3).map((r) => {
+                const l = (leads ?? []).find((x) => x.id === r.leadId);
                 return (
-                  <button
-                    key={sku}
-                    type="button"
-                    onClick={() => toggleStock(sku)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] transition cursor-pointer ${
-                      inStock
-                        ? "border-[#9FD1BC]/35 bg-[#9FD1BC]/10 text-[#BCE5D4]"
-                        : "border-[#E07A68]/45 bg-[#E07A68]/14 text-[#F2A799]"
-                    }`}
-                  >
-                    {PRODUCTS[sku].name.replace("Pre-bed ", "").replace("Chocolate ", "")}: {inStock ? "In stock" : "Out of stock"}
+                  <button key={r.id} className="f-attn" style={{ width: "100%", textAlign: "left" }} onClick={() => l && router.push(`/people/${l.publicToken}`)}>
+                    <span className="f-tag rose">{r.isDeliveryDelay ? "Delivery problem" : r.isComplaint ? "Problem reply" : "Question"}</span>
+                    <span style={{ flex: 1 }}><b>{r.leadName}</b> <span className="f-own">“{quoteOf(r.text, 90)}”</span></span>
+                    <span className="f-small">{ago(r.createdAt)}</span>
+                  </button>
+                );
+              })}
+              {attention.map((l) => <AttentionRow key={l.id} l={l} onOpen={() => router.push(`/people/${l.publicToken}`)} />)}
+            </div>
+          )}
+        </section>
+
+        <div className="f-grid">
+          <section className="f-panel" aria-labelledby="quality">
+            <h3 id="quality">Sign-up quality</h3>
+            <div className="f-kv" style={{ gridTemplateColumns: "1fr auto" }}>
+              <dt>Share with clear buying intent</dt><dd><b>{m?.highIntentPct ?? "–"}%</b></dd>
+              <dt>Sleep checks finished</dt><dd><b>{m?.quizCompletions ?? "–"}</b></dd>
+              <dt>Real sign-ups</dt><dd><b>{m?.realLeads ?? "–"}</b></dd>
+              <dt>AI read agrees with you</dt><dd><b>{m?.aiVsFounderAgreementPct ?? "–"}%</b></dd>
+              <dt>AI cost per sign-up</dt><dd><b>${(m?.costPerLeadUsd ?? 0).toFixed(3)}</b></dd>
+            </div>
+            <p className="f-small" style={{ marginTop: 12 }}>Includes sample history so the loops have something to show. AI: {m?.aiProvider ?? "rules"}. Email: {m?.liveEmailConfigured ? "real sending on" : "local previews only"}.</p>
+          </section>
+          <section className="f-panel" aria-labelledby="stock">
+            <h3 id="stock"><Package size={13} style={{ display: "inline", marginRight: 6 }} aria-hidden="true" />Stock guard · demo</h3>
+            <p className="f-small" style={{ marginBottom: 10 }}>Out of stock means no reorder nudge. People get a back-in-stock note instead.</p>
+            <div className="f-filters">
+              {(Object.keys(PRODUCTS) as ProductId[]).map((sku) => {
+                const ok = m?.stockState?.[sku] ?? true;
+                return (
+                  <button key={sku} className={"f-tag " + (ok ? "mint" : "rose")} style={{ cursor: "pointer" }} onClick={async () => { await api("/api/config/stock", "POST", { productId: sku, inStock: !ok }); reload(); }}>
+                    {PRODUCTS[sku].name}: {ok ? "in stock" : "out of stock"}
                   </button>
                 );
               })}
             </div>
-          </div>
-        </div>
-
-        {/* Filters & Search */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: "all", label: "All leads" },
-              { id: "real", label: "Local sign-ups" },
-              { id: "pending", label: "Needs approval" },
-              { id: "founding", label: "Founding tester" },
-              { id: "review", label: "Review / Safety" },
-              { id: "buyers", label: "Buyers" },
-              { id: "ai_pending", label: "AI pending" },
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFilter(f.id)}
-                className={`rounded-full px-3 py-1.5 text-xs border transition cursor-pointer ${
-                  filter === f.id
-                    ? "border-[#F3CD87]/50 bg-[#F3CD87]/18 text-[#FFF6E7]"
-                    : "border-[#F4E8D6]/10 bg-[#191637] text-[#CBC6DE] hover:text-[#FFF6E7]"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative w-full md:w-64">
-            <Search className="h-3.5 w-3.5 text-[#B6B1CE] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, city, flag…"
-              className="w-full rounded-full border border-[#F4E8D6]/12 bg-[#12102C] pl-8 pr-3 py-1.5 text-xs text-[#FFF6E7] placeholder:text-[#A59EBE] focus:outline-none focus:border-[#F3CD87]/60"
-            />
-          </div>
-        </div>
-
-        {/* Main Split: Table + Drawer */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className={`${selected ? "lg:col-span-7" : "lg:col-span-12"} card-night rounded-3xl overflow-hidden`}>
-            <div className="lead-list overflow-x-auto">
-              <table aria-label="Waitlist leads" className="w-full text-left text-xs">
-                <thead className="border-b border-[#F4E8D6]/10 bg-[#12102C] text-[#BBB6D4]">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Lead</th>
-                    <th className="px-3 py-3 font-medium">Intent</th>
-                    <th className="px-3 py-3 font-medium">Archetype</th>
-                    <th className="px-3 py-3 font-medium">Route</th>
-                    <th className="px-3 py-3 font-medium">Flags</th>
-                    <th className="px-4 py-3 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F4E8D6]/6">
-                  {loading && (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-[#BBB6D4]">
-                        Loading leads…
-                      </td>
-                    </tr>
-                  )}
-                  {!loading && leads.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-[#BBB6D4]">
-                        No leads match this filter yet.
-                      </td>
-                    </tr>
-                  )}
-                  {leads.map((l) => {
-                    const isSel = selected?.id === l.id;
-                    return (
-                      <tr
-                        key={l.id}
-                        tabIndex={0} id={"row-"+l.id} aria-selected={isSel}
-                        onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.currentTarget.click()}}}
-                        onClick={() => {
-                          setSelected(l);
-                          setFeedbackReason("");
-                          if(window.innerWidth<1024)requestAnimationFrame(()=>document.getElementById("lead-detail")?.scrollIntoView({block:"start"}));
-                          setEditingMsgId(null);
-                          setEditBody(l.pendingMessage?.body ?? "");
-                        }}
-                        className={`cursor-pointer transition ${
-                          isSel ? "bg-[#F3CD87]/10" : "hover:bg-[#FFF6E7]/4"
-                        }`}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-[#FFF6E7]">{l.name}</span>
-                            {l.isSeed ? (
-                              <span className="rounded bg-[#FFF6E7]/8 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[#B6B1CE]">
-                                Seed
-                              </span>
-                            ) : (
-                              <span className="rounded bg-[#9FD1BC]/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[#BCE5D4]">
-                                Live
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-[#B6B1CE] mt-0.5">
-                            {l.city || "—"} · {l.language.toUpperCase()} · {formatShortDate(l.createdAt)}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="score-ring" style={{background:"conic-gradient(#f3cd87 "+l.intentScore+"%,#353056 0)"}}><b>{l.intentScore}</b></div>
-                          <div className="font-mono text-[10px] text-[#B6B1CE]">
-                            {(l.confidence * 100).toFixed(0)}% conf
-                          </div>
-                        </td>
-                        <td className="px-3 py-3 text-[#DDD9EE]">
-                          {ARCHETYPES[l.archetype]?.name ?? l.archetype}
-                        </td>
-                        <td className="px-3 py-3">
-                          <RouteBadge route={l.route} />
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex flex-wrap gap-1 max-w-[180px]">
-                            {l.flags.slice(0, 2).map((f) => (
-                              <FlagPill key={f} flag={f} />
-                            ))}
-                            {l.flags.length > 2 && (
-                              <span className="text-[10px] text-[#B6B1CE]">+{l.flags.length - 2}</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex flex-col items-end gap-1">
-                            {l.pendingMessage && (
-                              <span className="rounded-full bg-[#F3CD87]/18 text-[#F8D89B] px-2 py-0.5 text-[10px]">
-                                Approve draft
-                              </span>
-                            )}
-                            {l.becameBuyer && (
-                              <span className="rounded-full bg-[#9FD1BC]/18 text-[#BCE5D4] px-2 py-0.5 text-[10px]">
-                                Buyer ✓
-                              </span>
-                            )}
-                            {l.aiPending && (
-                              <span className="rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[10px]">
-                                AI pending
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Detail & Approval Drawer */}
-          {selected && (
-            <div id="lead-detail" className="lg:col-span-5 card-night rounded-3xl p-5 space-y-4 lg:sticky lg:top-20 max-lg:order-first scroll-mt-20">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-serif text-2xl text-[#FFF6E7]">{selected.name}</h2>
-                    {!selected.isSeed && (
-                      <span className="rounded-full bg-[#9FD1BC]/20 text-[#BCE5D4] px-2 py-0.5 text-[10px]">LIVE</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-[#BBB6D4]">
-                    {selected.email} · {selected.city} {selected.pincode}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setSelected(null); requestAnimationFrame(()=>document.getElementById("row-"+selected.id)?.focus()) }}
-                  className="text-xs text-[#B6B1CE] hover:text-[#FFF6E7] cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                <RouteBadge route={selected.route} short={false} />
-                <ActorBadge actor={selected.aiMode === "live_llm" ? "ai" : "rule"} label={`${selected.aiMode} · ${selected.promptVersion}`} />
-              </div>
-
-              <div className="rounded-2xl bg-[#12102C] border border-[#F4E8D6]/10 p-3.5 space-y-2 text-xs">
-                <div className="text-[#D2C6EA] font-medium">Reasons (quoting lead&apos;s words)</div>
-                <ul className="space-y-1 text-[#EDE3D6]">
-                  {selected.reasons.map((r, i) => (
-                    <li className="px-3 py-2 rounded-xl border border-[#B8A7D9]/25 bg-[#B8A7D9]/10" key={i}>{r}</li>
-                  ))}
-                </ul>
-                <div className="text-[11px] text-[#B6B1CE] pt-1 border-t border-[#F4E8D6]/8">
-                  Route rationale: {selected.routeReason}
-                </div>
-              </div>
-
-              {/* Drafted message waiting for founder approval */}
-              {selected.pendingMessage && (
-                <div className="rounded-2xl border border-[#F3CD87]/35 bg-[#F3CD87]/8 p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-[#F8D89B]">
-                      Drafted message ({selected.pendingMessage.kind.replaceAll("_", " ")})
-                    </span>
-                    <span className={selected.pendingMessage.claimCheckPassed ? "text-[#BCE5D4]" : "text-[#F2A799]"}>
-                      {selected.pendingMessage.claimCheckPassed ? "Claims OK" : "Blocked claim"}
-                    </span>
-                  </div>
-
-                  {editingMsgId === selected.pendingMessage.id ? (
-                    <textarea
-                      rows={4}
-                      value={editBody}
-                      onChange={(e) => setEditBody(e.target.value)}
-                      className="w-full rounded-xl border border-[#F4E8D6]/18 bg-[#0C0A21] p-2.5 text-xs text-[#FFF6E7]"
-                    />
-                  ) : (
-                    <p className="text-[#EDE3D6] whitespace-pre-wrap leading-relaxed">
-                      {selected.pendingMessage.body}
-                    </p>
-                  )}
-
-                  <input
-                    value={feedbackReason}
-                    onChange={(e) => setFeedbackReason(e.target.value)}
-                    placeholder="Reason for this decision…"
-                    className="w-full rounded-xl border border-[#F4E8D6]/14 bg-[#0C0A21] px-3 py-1.5 text-xs text-[#FFF6E7] placeholder:text-[#A59EBE]"
-                  />
-
-                  <div className="flex flex-wrap gap-2">
-                    {editingMsgId === selected.pendingMessage.id ? (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => decideMessage(selected.pendingMessage!.id, "edited_approved")}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#F3CD87] px-3 py-1.5 font-semibold text-[#0C0A21] cursor-pointer"
-                      >
-                        <Check className="h-3.5 w-3.5" /> Save edit &amp; approve
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => decideMessage(selected.pendingMessage!.id, "approved")}
-                          className="inline-flex items-center gap-1 rounded-full bg-[#9FD1BC] px-3 py-1.5 font-semibold text-[#0C0A21] cursor-pointer"
-                        >
-                          <Check className="h-3.5 w-3.5" /> Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingMsgId(selected.pendingMessage!.id);
-                            setEditBody(selected.pendingMessage!.body);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#F3CD87]/45 px-3 py-1.5 text-[#F8D89B] cursor-pointer"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => decideMessage(selected.pendingMessage!.id, "rejected")}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#E07A68]/45 px-3 py-1.5 text-[#F2A799] cursor-pointer"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> Reject
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2 text-xs">
-                <Link
-                  href={`/result/${selected.publicToken}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F4E8D6]/18 px-3 py-1.5 text-[#FFF6E7] hover:border-[#F3CD87]/45"
-                >
-                  Open full journey <ExternalLink className="h-3 w-3" />
-                </Link>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => toggleBuyer(selected)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#9FD1BC]/40 px-3 py-1.5 text-[#BCE5D4] cursor-pointer"
-                >
-                  <ShoppingBag className="h-3 w-3" /> {selected.becameBuyer ? "Unmark buyer" : "Mark buyer (demo)"}
-                </button>
-                {["launch_day","night_2","week_1","reorder"].map(stage=><button key={stage} disabled={busy||selected.marketingPaused} onClick={()=>quickFastForward(selected.id,stage)} className="inline-flex items-center gap-1 rounded-full border border-[#F3CD87]/40 px-3 py-2 text-[#F8D89B] disabled:opacity-50"><FastForward size={14}/> {stage.replaceAll("_"," ")}</button>)}
-                {selected.aiPending && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => retryAi(selected.id)}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#B8A7D9]/40 px-3 py-1.5 text-[#D2C6EA] cursor-pointer"
-                  >
-                    <RefreshCw className="h-3 w-3" /> Retry AI
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          </section>
         </div>
       </div>
-    </AppShell>
+      {joined && <div className="f-toast" role="status">{joined}</div>}
+    </FounderShell>
+  );
+}
+
+function AttentionRow({ l, onOpen }: { l: LeadRow; onOpen: () => void }) {
+  const st = stageOf(l);
+  const [label, tone] = STAGE_LABEL[st];
+  return (
+    <button className="f-attn" style={{ width: "100%", textAlign: "left" }} onClick={onOpen}>
+      <span className="f-score">{l.sleepScore}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <b>{l.name}</b>{l.isSeed && <span className="f-small"> · sample</span>}
+        <span className="f-own" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.openAnswer ? `“${quoteOf(l.openAnswer, 110)}”` : "No words shared"}</span>
+      </span>
+      <span className={"f-tag " + tone}>{st === "waiting" && l.pendingMessage ? `${KIND_WORDS[l.pendingMessage.kind] ?? "Draft"} waiting` : label}</span>
+      <ArrowRight size={16} className="f-muted" aria-hidden="true" />
+    </button>
   );
 }
