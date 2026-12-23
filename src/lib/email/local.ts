@@ -29,6 +29,7 @@ export function buildSooRichEmailHtml(params: {
   unsubscribeUrl?: string;
   confirmUrl?: string;
   journeyUrl?: string;
+  live?: boolean;
 }): string {
   const paragraphs = params.body
     .split(/\n{2,}/)
@@ -55,7 +56,7 @@ export function buildSooRichEmailHtml(params: {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#191637;border:1px solid rgba(244,232,214,0.12);border-radius:18px;overflow:hidden;">
           <tr>
             <td style="padding:24px 28px 14px 28px;border-bottom:1px solid rgba(244,232,214,0.08);">
-              <span style="font-size:13px;letter-spacing:0.18em;text-transform:uppercase;color:#F3CD87;font-weight:600;">SOO RICH · LOCAL PREVIEW</span>
+              <span style="font-size:13px;letter-spacing:0.18em;text-transform:uppercase;color:#F3CD87;font-weight:600;">${params.live ? "SOO RICH · CONCEPT DEMO" : "SOO RICH · LOCAL PREVIEW"}</span>
               <div style="font-size:12px;color:#B1ABC9;margin-top:4px;">For the last hour of your day · Not medicine</div>
             </td>
           </tr>
@@ -81,4 +82,46 @@ export function buildSooRichEmailHtml(params: {
 
 export async function saveEmailPreview(input: SendEmailInput): Promise<SendEmailResult> {
   return {deliveryStatus:"preview_only", note:"Saved in the local inbox. No email left this device."};
+}
+
+/** True when real email is switched on: BREVO_API_KEY and BREVO_SENDER_EMAIL are both set (never in tests). */
+export function realEmailOn() {
+  return process.env.NODE_ENV !== "test" && !!process.env.BREVO_API_KEY && !!process.env.BREVO_SENDER_EMAIL;
+}
+
+/** Optional safety list for testing: EMAIL_ALLOWLIST="me@x.com,delivered@resend.dev". Empty means anyone who signed up. */
+function allowed(to: string) {
+  const list = (process.env.EMAIL_ALLOWLIST || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return !list.length || list.includes(to.trim().toLowerCase());
+}
+
+/**
+ * Sends through Brevo's transactional email API when it is switched on.
+ * Otherwise, or on any failure, it keeps the local preview so the demo never breaks.
+ */
+export async function sendEmail(input: SendEmailInput & { journeyUrl?: string }): Promise<SendEmailResult> {
+  if (!realEmailOn()) return saveEmailPreview(input);
+  if (!allowed(input.to)) return { deliveryStatus: "preview_only", note: "Address not on EMAIL_ALLOWLIST. Preview saved only." };
+  const html = input.html ?? buildSooRichEmailHtml({ subject: input.subject, body: input.text.split("\n\nYour sleep journey")[0], unsubscribeUrl: input.unsubscribeUrl, confirmUrl: input.confirmUrl, journeyUrl: input.journeyUrl, live: true });
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      headers: { "api-key": process.env.BREVO_API_KEY!, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: process.env.BREVO_SENDER_EMAIL, name: process.env.BREVO_SENDER_NAME || "Soo Rich (concept demo)" },
+        to: [{ email: input.to }],
+        subject: input.subject,
+        htmlContent: html,
+        textContent: input.text,
+        headers: input.unsubscribeUrl ? { "List-Unsubscribe": `<${input.unsubscribeUrl}>` } : undefined,
+      }),
+    });
+    if (!res.ok) return { deliveryStatus: "preview_only", note: `Brevo refused the email (${res.status}). Preview saved only.` };
+    const json = (await res.json().catch(() => ({}))) as { messageId?: string };
+    return { deliveryStatus: "sent", providerMessageId: json.messageId, note: "Sent by email through Brevo." };
+  } catch {
+    return { deliveryStatus: "preview_only", note: "Brevo could not be reached. Preview saved only." };
+  }
 }

@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/AppShell";
+import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import Link from "next/link";
@@ -32,27 +32,24 @@ export default async function ConfirmOptInPage({
     });
   }
 
+  const ok = !!lead && lead.emailConsent && !lead.marketingPaused && !lead.unsubscribedAt && !lead.deletedAt;
   return (
-    <AppShell>
-      <div className="card-night rounded-3xl p-10 text-center max-w-lg mx-auto space-y-4">
-        <div className="text-xs uppercase tracking-[0.16em] text-[#9FD1BC]">Double opt-in</div>
-        <h1 className="font-serif text-4xl text-[#FFF6E7]">
-          {lead?.emailConsent && !lead.marketingPaused ? "You're confirmed." : "Link not found."}
-        </h1>
-        <p className="text-sm text-[#CBC6DE]">
-          {lead
-            ? `Thanks ${lead.name.split(" ")[0]} — we'll only email launch notes and ritual updates you asked for. Unsubscribe in one tap anytime.`
-            : "This confirmation link does not match a current sign-up."}
+    <UserScreen label={ok ? "Email updates confirmed" : "Link not working"}>
+      <div className="u-top"><Brand /></div>
+      <div className="u-state">
+        <QuietMoon />
+        <h1 className="u-h1">{ok ? "You’re confirmed." : "This link isn’t working."}</h1>
+        <p className="u-sub">
+          {ok
+            ? `Thank you, ${lead!.name.split(" ")[0]}. We’ll only send the notes you asked for. You can stop anytime.`
+            : "Open the link in your latest email again, or start a fresh sleep check."}
         </p>
-        {lead && (
-          <Link
-            href={`/result/${lead.publicToken}`}
-            className="inline-flex rounded-full bg-[#F3CD87] px-5 py-2.5 text-sm font-semibold text-[#0C0A21]"
-          >
-            Back to your journey
-          </Link>
-        )}
       </div>
-    </AppShell>
+      {lead ? (
+        <Link prefetch={false} href={`/result/${lead.publicToken}`} className="u-btn gold">Back to my journey</Link>
+      ) : (
+        <Link href="/" className="u-btn gold">Start fresh</Link>
+      )}
+    </UserScreen>
   );
 }

@@ -1,20 +1,20 @@
 # Two minutes with Kanav
 
-Open the sleep check and the founder dashboard in two tabs on this Mac. All messages stay inside the demo. Use sample details.
+Open two tabs on this Mac: the user screen at http://127.0.0.1:3417 (send this one alone) and the founder desk at http://127.0.0.1:3417/dashboard (private, no password yet). All messages stay inside the demo unless Brevo is switched on in `.env.local`. Use sample details.
 
-## 0:00–0:30 · Take the check
-“Kanav, think about last night. Which part followed you to bed?” Choose racing thoughts, then the remaining answers and a favourite format. Try the Hinglish example or type “Late calls ke baad dimag chalta rehta hai. I tried gummies, pay for wellness and will try a nightly fudge ritual.” Save the score. Use Kanav, kanav@example.org, Gurugram, 122001 and 23:30. Check the consent box and join.
+## 0:00–0:30 · Take the check (user screen, phone size)
+“Kanav, think about last night.” Tap Start Sleep Check. Answer the five questions, one per screen. On “What bothers you most at night?” type “Late calls ke baad dimag chalta rehta hai. Work keeps replaying.” Set bedtime 23:30, first name Kanav, email kanav@example.org, tick the permission box. Tap See my result.
 
 ## 0:30–0:50 · Keep the result
-“Your score and your words came with you. We never asked about the same concern twice.” Show the illustrated card. Open the local inbox, read the welcome email and confirm updates. Return to the journey. A pending label means the model has not completed the read.
+“Your score and your own words came with you.” Show the moon score, the personal line and tonight’s one-minute ritual. Tap Share my card to show that the score and private words stay off the shared card. Tap Continue: the welcome email preview is labelled Demo, not sent. Tap Confirm email updates (the second opt-in), then See my journey.
 
-## 0:50–1:10 · Change seats
-Switch to the dashboard. Select Kanav under local sign-ups. Read the evidence behind the route. “The score suggests who might try it. You still decide what leaves the queue.” Approve the launch draft if eligible. Mark the first order using Mark buyer.
+## 0:50–1:10 · Change seats (founder desk)
+Overview shows “Kanav just joined”. Open Kanav. Read his words, the answers and why the next step was prepared. The launch note says Not sent yet. “The system prepares. You decide.” Approve and send. Press Mark as buyer (the first order).
 
-## 1:10–1:40 · Jump to Night 2
-On the dashboard, fast-forward Kanav to launch and then Night 2. At a 23:30 bedtime, the planned reminder reads 22:45 IST. Approve the draft on the dashboard. A holdout gets no reminder. Use the one-tap check-in, then reply “The box arrived melted.” Open Replies and show the packaging tag and pause. A reorder attempt now stays on hold.
+## 1:10–1:40 · Night 2
+Demo clock: Night 2. At a 23:30 bedtime the reminder is planned for 22:45 IST, never after. Approve it. A holdout person gets no reminder, on purpose. Back on the user tab, refresh My journey and Check in now. Pick “I tried it” and write “The box arrived melted.” Send. On the desk, Replies shows it as a problem, and Kanav’s journey is paused until you close it.
 
 ## 1:40–2:00 · What changed?
-Open How the System Learned. Point to the approval, the buyer outcome, the prompt gate and the experiment. “Here’s the decision I’d make next week. If packaging keeps coming up, test a sleeve before spending more to acquire the same customer twice.” End on the evidence, including any inconclusive result.
+Open How it learned: the approval, the buyer outcome, the prompt gate and the experiment. “If packaging keeps coming up, test a sleeve before spending more to acquire the same customer twice.” End on the evidence, including any result that is not clear yet.
 
 Concept built for Soo Rich by Aniket Kumar. Not an official Soo Rich page.

@@ -4,7 +4,8 @@ import {mkdtemp,writeFile,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {eq,sql} from "drizzle-orm";
 import {ensureDbReady,schema} from "@/db";
-import {allJobs,providerIds,providers,jobIds,type Job,type Plan,type Provider,type ConnectionView} from "./providers";
+import {generateText,createGateway} from "ai";
+import {allJobs,providerIds,providers,jobIds,gatewayModel,type Job,type Plan,type Provider,type ConnectionView} from "./providers";
 
 type Cloud=Exclude<Provider,"ollama">;
 type Account="codex"|"claude";
@@ -14,8 +15,16 @@ type Credentials={model:string;secret?:string};
 type State={plan:Plan;active:Partial<Record<Cloud,Credentials>>;limit:number;allowance:number;login:boolean};
 const runtime=globalThis as typeof globalThis & {sooProviders?:State};
 const fresh=():State=>({plan:allJobs("ollama"),active:{},limit:80,allowance:0.02,login:false});
-const state:State=runtime.sooProviders??=fresh();
-const envKeys={openai:"OPENAI_API_KEY",gemini:"GEMINI_API_KEY",anthropic:"ANTHROPIC_API_KEY"};
+const envKeys={openai:"OPENAI_API_KEY",gemini:"GEMINI_API_KEY",anthropic:"ANTHROPIC_API_KEY",gateway:"AI_GATEWAY_API_KEY"};
+// The gateway starts as the default for every job when a key (or Vercel's OIDC token) is present.
+// Each person's words still reach it only if they tick the AI permission box on the form.
+export const gatewayReadyFromEnv=()=>process.env.NODE_ENV!=="test"&&process.env.AI_GATEWAY_AUTO!=="off"&&!!(process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN);
+const start=():State=>{
+  const s=fresh();
+  if(gatewayReadyFromEnv()){s.active.gateway={model:gatewayModel(),secret:process.env.AI_GATEWAY_API_KEY};s.plan=allJobs("gateway");}
+  return s;
+};
+const state:State=runtime.sooProviders??=start();
 const envKey=(p:Provider)=>Object.hasOwn(envKeys,p)?process.env[envKeys[p as keyof typeof envKeys]]:undefined;
 export const usageDate=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 export function selection(job:Job,allowed:readonly string[]=[]):Provider{
@@ -45,10 +54,11 @@ export function disconnect(p?:Cloud){
   delete state.active[p];
   for(const job of jobIds)if(state.plan[job]===p)state.plan[job]="ollama";
 }
-export const charge=(p:Provider)=>providers[p].kind==="api"?state.allowance:0;
+const isFree=(p:Provider)=>p==="gateway"&&/-free$/.test(state.active.gateway?.model||gatewayModel());
+export const charge=(p:Provider)=>providers[p].kind==="api"&&!isFree(p)?state.allowance:0;
 export const dailyCap=()=>{const n=Number(process.env.AI_DAILY_BUDGET_USD);return Number.isFinite(n)&&n>=0?n:2};
 async function reserve(p:Cloud){
-  const db=await ensureDbReady(),cost=providers[p].kind==="api"?state.allowance:0;
+  const db=await ensureDbReady(),cost=charge(p);
   if(cost>dailyCap()||!dailyCap())throw new Error("Daily budget reached.");
   const t=schema.dailyAiSpend;
   const rows=await db.insert(t).values({dayKey:usageDate(),calls:1,spentUsd:cost}).onConflictDoUpdate({
@@ -97,6 +107,21 @@ function portableSchema(schema:object){
   const unsupported=new Set(["$schema","minimum","maximum","minLength","maxLength","maxItems","minItems"]);
   return JSON.parse(JSON.stringify(schema,(k,v)=>unsupported.has(k)?undefined:v));
 }
+// Vercel AI Gateway through the AI SDK. The schema goes in the prompt, and the engine checks and repairs the JSON.
+export async function gatewayRequest(c:Credentials,i:Input):Promise<Output>{
+  const gw=createGateway(c.secret?{apiKey:c.secret}:{});
+  const schema=i.format?"\nReturn only one JSON object that matches this JSON schema:\n"+JSON.stringify(portableSchema(i.format)):"";
+  const r=await generateText({
+    model:gw(c.model||gatewayModel()),
+    system:i.system+schema,
+    prompt:i.prompt,
+    maxOutputTokens:(i.maxOutputTokens??900)+1024,
+    temperature:0.2,
+    abortSignal:AbortSignal.timeout(i.timeout??20000),
+  });
+  if(!r.text)throw new Error("Empty model output.");
+  return {text:r.text,provider:"gateway",tokensIn:r.usage?.inputTokens??0,tokensOut:r.usage?.outputTokens??0};
+}
 export async function apiRequest(p:"openai"|"anthropic"|"gemini",c:Credentials,i:Input):Promise<Output>{
   const key=c.secret,model=c.model;
   if(!key || !i.format)throw new Error("Missing credentials or schema");
@@ -125,14 +150,15 @@ export async function cloudCall(p:Cloud,i:Input,credentials=state.active[p]){
   if(!credentials)throw new Error("Disconnected.");
   await reserve(p);
   const params={...i,format:portableSchema(i.format||{}),prompt:redact(i.prompt)};
+  if(p==="gateway")return gatewayRequest(credentials,params);
   return p==="codex"||p==="claude"?account(p,params,credentials.model):apiRequest(p,credentials,params);
 }
 function redact(s:string){
   return s.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,"[email]").replace(/(?:\+?91[- .]?)?(?:\d[- .]?){10,}/g,"[number]").replace(/^Name: .*$/gm,"Name: Reader");
 }
 export async function connect(p:Cloud,key:string|undefined,model:string){
-  const credentials:Credentials={secret:key||envKey(p)||state.active[p]?.secret,model:model||providers[p].model};
-  if(providers[p].kind==="api"&&!credentials.secret)throw new Error("Missing key.");
+  const credentials:Credentials={secret:key||envKey(p)||state.active[p]?.secret,model:model||(p==="gateway"?gatewayModel():providers[p].model)};
+  if(providers[p].kind==="api"&&!credentials.secret&&!(p==="gateway"&&process.env.VERCEL_OIDC_TOKEN))throw new Error("Missing key.");
   const check=await cloudCall(p,{system:"Return only JSON.",prompt:'Return {"ok":true,"reason":"Connected"} for this synthetic connection check.',maxOutputTokens:200,timeout:60000,format:{type:"object",properties:{ok:{type:"boolean"},reason:{type:"string"}},additionalProperties:false,required:["ok","reason"]}},credentials);
   const out=JSON.parse(check.text);
   if(out.ok!==true||typeof out.reason!=="string")throw new Error("Invalid check.");

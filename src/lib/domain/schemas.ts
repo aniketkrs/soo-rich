@@ -93,6 +93,7 @@ export const LeadSubmitSchema = z.object({
     wind_down_taste: z.string().optional(),
     consistency: z.string().optional(),
     screen_cutoff: z.string().optional(),
+    night_waking: z.string().max(40).optional(), // shown to the founder, not scored
   }),
   referredByCode: z.string().trim().max(32).optional().nullable(),
   website: z.string().optional(), // honeypot

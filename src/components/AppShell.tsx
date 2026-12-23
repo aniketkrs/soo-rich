@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Moon, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { FounderShell } from "./founder/FounderShell";
 
 // Two separately sendable screens:
 // - User screen: /, /result/*, /confirm/*, /unsubscribe/* — only what a user sees.
@@ -40,6 +41,8 @@ export function AppShell({
 
   const userScreen = isUserPath(pathname);
   const home = pathname === "/";
+  // Every founder page now sits inside the founder desk.
+  if (!userScreen) return <FounderShell><div className="f-legacy">{children}</div></FounderShell>;
   return (
     <div className="min-h-screen flex flex-col">
       {home ? <header className="landing-header">

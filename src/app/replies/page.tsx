@@ -1,185 +1,90 @@
 "use client";
-
-import { useState, useEffect, useCallback } from "react";
-import { AppShell } from "@/components/AppShell";
-import { ActorBadge } from "@/components/Badge";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { Check } from "lucide-react";
+import { FounderShell } from "@/components/founder/FounderShell";
+import { useDesk, api, type ReplyRow } from "@/components/founder/useDesk";
 import { TOUCHPOINT_LABELS, type TouchpointId } from "@/lib/domain/catalog";
-import { formatShortDate } from "@/lib/utils";
-import { Check, AlertTriangle } from "lucide-react";
+import { ago } from "@/lib/ui/stage";
 
-interface ReplyItem {
-  id: string;
-  leadId: string;
-  leadName: string;
-  channel: string;
-  text: string;
-  language: string;
-  touchpoint: TouchpointId;
-  sentiment: string;
-  reorderLikelihood: number;
-  isStop: boolean;
-  isDeliveryDelay: boolean;
-  isComplaint: boolean;
-  draftReply: string;
-  draftStatus: string;
-  aiReason: string;
-  isSeed: boolean;
-  createdAt: string;
-}
+type F = "all" | "problems" | "questions" | "stopped" | "happy";
 
 export default function RepliesPage() {
-  const [replies, setReplies] = useState<ReplyItem[]>([]);
-  const [tpFilter, setTpFilter] = useState("all");
-  const [sentFilter, setSentFilter] = useState("all");
-  const [loading, setLoading] = useState(true);
+  const { leads, replies, reload } = useDesk(false);
+  const [f, setF] = useState<F>("all");
+  const [tp, setTp] = useState<"all" | TouchpointId>("all");
+  const [note, setNote] = useState<string | null>(null);
+  const byId = useMemo(() => new Map((leads ?? []).map((l) => [l.id, l])), [leads]);
+  const rows = useMemo(() => replies.filter((r) => {
+    if (tp !== "all" && r.touchpoint !== tp) return false;
+    if (f === "problems") return r.isComplaint || r.isDeliveryDelay;
+    if (f === "questions") return r.isSimpleQuestion;
+    if (f === "stopped") return r.isStop;
+    if (f === "happy") return r.sentiment === "positive";
+    return true;
+  }), [replies, f, tp]);
 
-  const load = useCallback(async () => {
-    const res = await fetch(
-      `/api/replies?touchpoint=${encodeURIComponent(tpFilter)}&sentiment=${encodeURIComponent(sentFilter)}`,
-      { cache: "no-store" }
-    );
-    if (res.ok) {
-      const j = await res.json();
-      setReplies(j.replies || []);
-    }
-    setLoading(false);
-  }, [tpFilter, sentFilter]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function updateDraft(id: string, status: "approved" | "closed") {
-    await fetch(`/api/replies/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ draftStatus: status }),
-    });
-    await load();
+  async function update(r: ReplyRow, status: "approved" | "closed") {
+    try { await api(`/api/replies/${r.id}`, "PATCH", { draftStatus: status }); setNote(status === "closed" ? "Closed. Their journey can carry on if nothing else is open." : "Answer approved. In this demo it shows as a preview, not a real message."); await reload(); }
+    catch (e) { setNote(e instanceof Error ? e.message : "That did not work."); }
+    setTimeout(() => setNote(null), 6000);
   }
 
   return (
-    <AppShell wide>
-      <div className="space-y-6">
-        <div className="space-y-1 max-w-3xl">
-          <div className="flex items-center gap-2">
-            <ActorBadge actor="ai" label="AI tags touchpoints & drafts safe answers" />
-          </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">Replies Inbox</h1>
-          <p className="text-sm text-[#CBC6DE]">
-            Every customer reply across English, Hindi, and Hinglish — tagged by touchpoint, sentiment, and reorder likelihood. Negative replies and delivery delays pause marketing automatically until closed.
-          </p>
+    <FounderShell>
+      <header className="f-head">
+        <div>
+          <div className="f-eyebrow">Replies</div>
+          <h1>What people told you, in their own words</h1>
+          <p>Each reply is tagged by the part of the experience it is about. A problem reply pauses that person’s journey until you close it. A stop request ends everything.</p>
         </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {["all", ...(Object.keys(TOUCHPOINT_LABELS) as TouchpointId[])].map((tp) => (
-            <button
-              key={tp}
-              type="button"
-              onClick={() => setTpFilter(tp)}
-              className={`rounded-full border px-3 py-1.5 text-xs cursor-pointer transition ${
-                tpFilter === tp
-                  ? "border-[#B8A7D9]/50 bg-[#B8A7D9]/18 text-[#FFF6E7]"
-                  : "border-[#F4E8D6]/10 bg-[#191637] text-[#CBC6DE]"
-              }`}
-            >
-              {tp === "all" ? "All touchpoints" : TOUCHPOINT_LABELS[tp as TouchpointId]}
-            </button>
-          ))}
+      </header>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "space-between", marginBottom: 14 }}>
+        <div className="f-filters" role="group" aria-label="Filter replies">
+          {([["all", "All"], ["problems", "Problems"], ["questions", "Questions"], ["stopped", "Stopped"], ["happy", "Happy"]] as [F, string][]).map(([k, v]) => <button key={k} className="f-filter" aria-pressed={f === k} onClick={() => setF(k)}>{v}</button>)}
         </div>
-
-        <div className="flex gap-1.5">
-          {["all", "negative", "neutral", "positive"].map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSentFilter(s)}
-              className={`rounded-full border px-3 py-1 text-xs cursor-pointer ${
-                sentFilter === s
-                  ? "border-[#F3CD87]/50 bg-[#F3CD87]/18 text-[#FFF6E7]"
-                  : "border-[#F4E8D6]/10 text-[#BBB6D4]"
-              }`}
-            >
-              {s === "all" ? "All sentiment" : s}
-            </button>
-          ))}
-        </div>
-
-        {loading && <div className="text-sm text-[#BBB6D4]">Loading replies…</div>}
-
-        <div className="space-y-3">
-          {replies.map((r) => (
-            <div key={r.id} className="card-night rounded-2xl p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-sm text-[#FFF6E7]">{r.leadName}</span>
-                  {r.isSeed && <span className="rounded bg-[#FFF6E7]/8 px-1.5 py-0.5 text-[9px] uppercase text-[#B6B1CE]">Seed</span>}
-                  <span className="rounded-full bg-[#B8A7D9]/16 text-[#D2C6EA] border border-[#B8A7D9]/30 px-2 py-0.5 text-[11px]">
-                    {TOUCHPOINT_LABELS[r.touchpoint] ?? r.touchpoint}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] ${
-                      r.sentiment === "positive"
-                        ? "bg-[#9FD1BC]/16 text-[#BCE5D4]"
-                        : r.sentiment === "negative"
-                          ? "bg-[#E07A68]/16 text-[#F2A799]"
-                          : "bg-[#FFF6E7]/10 text-[#C9BAA9]"
-                    }`}
-                  >
-                    {r.sentiment}
-                  </span>
-                  <span className="font-mono text-[11px] text-[#BBB6D4]">
-                    Reorder {r.reorderLikelihood}%
-                  </span>
-                  {r.isDeliveryDelay && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[11px]">
-                      <AlertTriangle className="h-3 w-3" /> Delivery delay escalated
-                    </span>
-                  )}
-                  {r.isStop && (
-                    <span className="rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[11px]">
-                      STOP honored
-                    </span>
-                  )}
-                </div>
-                <span className="text-[11px] text-[#B4AECA]">
-                  {r.channel} · {r.language.toUpperCase()} · {formatShortDate(r.createdAt)}
-                </span>
-              </div>
-
-              <p className="text-sm text-[#EDE3D6]">&ldquo;{r.text}&rdquo;</p>
-
-              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#12102C] p-3 text-xs space-y-1.5">
-                <div className="flex items-center justify-between text-[#BBB6D4]">
-                  <span>Drafted safe reply</span>
-                  <span className="font-mono text-[10px]">{r.draftStatus}</span>
-                </div>
-                <p className="text-[#DDD9EE]">{r.draftReply}</p>
-                <div className="text-[11px] text-[#B4AECA]">Reason: {r.aiReason}</div>
-              </div>
-
-              {r.draftStatus === "pending" && (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => updateDraft(r.id, "approved")}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#9FD1BC] px-3 py-1.5 text-xs font-semibold text-[#0C0A21] cursor-pointer"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Approve &amp; send draft
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateDraft(r.id, "closed")}
-                    className="rounded-full border border-[#F4E8D6]/16 px-3 py-1.5 text-xs text-[#DDD9EE] cursor-pointer"
-                  >
-                    Close ticket (unpause marketing)
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        <select className="f-search" style={{ width: 230 }} value={tp} onChange={(e) => setTp(e.target.value as "all" | TouchpointId)} aria-label="Part of the experience">
+          <option value="all">Every part of the experience</option>
+          {(Object.keys(TOUCHPOINT_LABELS) as TouchpointId[]).map((k) => <option key={k} value={k}>{TOUCHPOINT_LABELS[k]}</option>)}
+        </select>
       </div>
-    </AppShell>
+      {!leads ? <div className="f-grid">{[0, 1, 2].map((i) => <div key={i} className="f-skel" style={{ height: 120 }} />)}</div> : rows.length === 0 ? (
+        <section className="f-panel"><div className="f-empty"><b>No replies here.</b>Replies arrive after the Night 2 check-in.</div></section>
+      ) : (
+        <div className="f-grid">
+          {rows.slice(0, 80).map((r) => {
+            const l = byId.get(r.leadId);
+            const problem = r.isComplaint || r.isDeliveryDelay;
+            const closed = r.draftStatus === "closed";
+            return (
+              <article key={r.id} className="f-panel" style={{ padding: 18, borderColor: problem && !closed ? "#ffb3a755" : undefined }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+                      {l ? <Link href={`/people/${l.publicToken}`} style={{ font: "600 15px DM, sans-serif" }}>{r.leadName}</Link> : <b>{r.leadName}</b>}
+                      {r.isSeed && <span className="f-small">sample</span>}
+                      <span className="f-tag plain">{TOUCHPOINT_LABELS[r.touchpoint as TouchpointId] ?? r.touchpoint}</span>
+                      {r.isStop ? <span className="f-tag grey">Stopped · no more messages</span> : problem ? <span className="f-tag rose">{closed ? "Problem closed" : "Problem · journey paused"}</span> : r.isSimpleQuestion ? <span className="f-tag lilac">Question</span> : <span className={"f-tag " + (r.sentiment === "positive" ? "mint" : "grey")}>{r.sentiment}</span>}
+                      <span className="f-small">{ago(r.createdAt)}</span>
+                    </div>
+                    <p className="f-own lg" style={{ margin: 0, fontSize: 19 }}>“{r.text}”</p>
+                    {r.draftReply && !r.isStop && (
+                      <p className="f-small" style={{ marginTop: 10 }}><b style={{ color: "var(--f-lilac)" }}>Prepared answer, not sent:</b> {r.draftReply}</p>
+                    )}
+                  </div>
+                  {!r.isStop && !closed && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {r.draftReply && r.draftStatus === "pending" && <button className="f-btn gold sm" onClick={() => update(r, "approved")}><Check size={13} aria-hidden="true" /> Approve answer</button>}
+                      {problem && <button className="f-btn lilac sm" onClick={() => update(r, "closed")}>Close problem</button>}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {note && <div className="f-toast" role="status">{note}</div>}
+    </FounderShell>
   );
 }

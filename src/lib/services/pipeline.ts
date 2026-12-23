@@ -39,7 +39,7 @@ import {
   runIntentRead, runTwoStageClaimCheck,
 } from "@/lib/ai/engine";
 import { embedTextIfLive, getActiveAiProviderLabel, isLiveAiAvailable } from "@/lib/ai/sdk-adapter";
-import { saveEmailPreview } from "@/lib/email/local";
+import { sendEmail } from "@/lib/email/local";
 import { buildClickToChatUrl, getWhatsAppConfig, sendWhatsAppMessage } from "@/lib/whatsapp";
 import { sendFounderAlert } from "@/lib/alerts";
 import { getAppBaseUrl } from "@/lib/utils";
@@ -419,7 +419,8 @@ export async function processLeadSubmission(
 
   if (!existing?.unsubscribedAt && !allFlags.includes("stop_request") && routing.route !== "blocked_abuse" && routing.route !== "blocked_spam") {
     const emailRes = input.emailConsent
-      ? await saveEmailPreview({
+      ? await sendEmail({
+          journeyUrl,
           to: cleanEmail,
           subject: draft.subject,
           text: `${draft.body}\n\nYour sleep journey & shareable card: ${journeyUrl}\nConfirm email updates (double opt-in): ${confirmUrl}\nUnsubscribe anytime: ${unsubUrl}`,
@@ -599,6 +600,7 @@ export async function getLeadFullByToken(token: string) {
       archetype: lead.archetype as ArchetypeId,
       archetypeDetail: lead.archetypeDetail,
       openAnswer: lead.openAnswer,
+      quizAnswers: lead.quizAnswersJson,
       mergedCount: lead.mergedCount,
       intentScore: lead.intentScore,
       confidence: lead.confidence,
@@ -920,7 +922,8 @@ export async function applyFounderMessageDecision(params: {
   if(params.decision!=="rejected"){
     if(lead.marketingPaused || lead.unsubscribedAt || !lead.emailConsent || !lead.doubleOptInConfirmed)
       return {ok:false,error:"Marketing is paused or the second opt-in is missing. Open the result email preview to confirm."};
-    const allowed=[...msg.body.split("\n"),...APPROVED_CLAIMS_LIBRARY.map(x=>x.text),...Object.values(PRODUCTS).map(x=>x.ritualLine)];
+    // Compare trimmed lines: a draft line with a trailing space used to block its own unedited approval.
+    const allowed=[...msg.body.split("\n"),...APPROVED_CLAIMS_LIBRARY.map(x=>x.text),...Object.values(PRODUCTS).map(x=>x.ritualLine)].map(x=>x.trim());
     if(!finalBody || !finalBody.split("\n").every(line=>!line.trim() || allowed.includes(line.trim())) || !checkClaimsByRules(finalBody).passed)
       return {ok:false,error:"Use only lines from the draft or the approved library under AI vs rules."};
     const checked=await runTwoStageClaimCheck({text:finalBody,allowed:await allowedFor(lead.id,lead.isSeed),underBudget:(await checkAiBudget()).underBudget});
@@ -942,6 +945,12 @@ export async function applyFounderMessageDecision(params: {
     })
     .where(eq(schema.messages.id, msg.id));
 
+  // Approved email drafts go out for real when Brevo is switched on. Seed (fake) people never get mail.
+  if(params.decision!=="rejected" && msg.channel==="email" && !lead.isSeed){
+    const base=getAppBaseUrl(),unsub=`${base}/unsubscribe/${lead.publicToken}`,journey=`${base}/result/${lead.publicToken}`;
+    const sent=await sendEmail({to:lead.email,subject:msg.subject||"A note from Soo Rich",text:`${finalBody}\n\nYour sleep journey: ${journey}\nUnsubscribe anytime: ${unsub}`,unsubscribeUrl:unsub,journeyUrl:journey});
+    await db.update(schema.messages).set({deliveryStatus:sent.deliveryStatus,deliveryNote:"Approved · "+sent.note,providerMessageId:sent.providerMessageId??null}).where(eq(schema.messages.id,msg.id));
+  }
   if(msg.experimentVariantId && params.decision!=="rejected"){
     await db.update(schema.experiments).set({sends:sql.raw("sends + 1")}).where(eq(schema.experiments.id,msg.experimentVariantId));
   }
@@ -1326,6 +1335,7 @@ export async function listLeadsForDashboard(filter: string, q: string) {
     .select()
     .from(schema.messages)
     .where(eq(schema.messages.approvalStatus, "pending_approval")).orderBy(desc(schema.messages.createdAt));
+  const holdoutIds = new Set((await db.select().from(schema.experiments)).filter((x) => x.isHoldout).map((x) => x.id));
   const pendingByLead = new Map<string, (typeof pendingMsgs)[number]>();
   for (const m of pendingMsgs) {
     if (!pendingByLead.has(m.leadId)) pendingByLead.set(m.leadId, m);
@@ -1384,6 +1394,11 @@ export async function listLeadsForDashboard(filter: string, q: string) {
       openAnswer: l.openAnswer,
       journeyStage: l.journeyStage,
       referralCount: l.referralCount,
+      bedtime: l.bedtime,
+      emailConsent: l.emailConsent,
+      pauseReason: l.pauseReason,
+      unsubscribedAt: l.unsubscribedAt?.toISOString() ?? null,
+      holdout: !!l.experimentVariantId && holdoutIds.has(l.experimentVariantId) && ["night_2", "week_1", "reorder"].includes(l.journeyStage),
       createdAt: l.createdAt.toISOString(),
       pendingMessage: pm
         ? {

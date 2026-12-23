@@ -30,8 +30,8 @@ button:disabled{cursor:default}
 .hero h1{font:clamp(86px,8.6vw,154px)/.94 Instrument,serif;letter-spacing:-.035em;margin:28px 0}
 .hero h1 em{color:#ffe1a6}
 .invite{color:#ded9ec;line-height:1.55;font-size:clamp(18px,1.42vw,24px);margin:0 0 30px}
-.gold{background:linear-gradient(110deg,#ffe6b7,var(--gold));color:#201936;font-size:16px;min-height:56px;padding:0 28px;box-shadow:0 7px 34px #f6c68e20}
-.gold:hover{transform:translateY(-2px);box-shadow:0 7px 34px #f6c68e42}
+.gold:not(.u-btn,.u-link,.f-btn,.f-tag,.f-stat){background:linear-gradient(110deg,#ffe6b7,var(--gold));color:#201936;font-size:16px;min-height:56px;padding:0 28px;box-shadow:0 7px 34px #f6c68e20}
+.gold:not(.u-btn,.u-link,.f-btn,.f-tag,.f-stat):hover{transform:translateY(-2px);box-shadow:0 7px 34px #f6c68e42}
 .caption{margin-top:15px;font-size:13px;color:var(--dim)}
 .pulse{margin:0 7.5%;padding:26px 0 36px;border-top:1px solid #ffffff20}
 .pulse-label{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--dim);margin-bottom:14px}
