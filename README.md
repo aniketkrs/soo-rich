@@ -35,6 +35,13 @@ No key, remote database, public host or platform account is required. It uses po
 
 The five Pencil questions map onto the existing scored answers (see `src/lib/ui/questions.ts`), so scoring is unchanged. "Do you wake up during the night?" is saved as `night_waking` for the founder and is not scored.
 
+## On Vercel
+
+- The user side opens on `soo-rich.vercel.app`. The founder desk opens on `admin-soo-rich.vercel.app` (change it with `ADMIN_HOST`). On the user address, founder pages and founder data answer "Not found". On the Mac both stay on `127.0.0.1:3417`.
+- The founder desk needs `FOUNDER_PASSWORD`. On a deployment without it, the desk stays closed.
+- There is no database on Vercel: the app starts with the demo data in memory, and new sign-ups can disappear when Vercel restarts it. The founder desk says so, and each phone keeps a copy of its own card.
+- Emails, share cards and links always use the user address (`APP_URL` if set).
+
 ## Vercel AI Gateway and real email
 
 Copy `.env.example` to `.env.local`. Set `AI_GATEWAY_API_KEY` and the gateway (AI SDK, model `AI_GATEWAY_MODEL`, default the free `nvidia/nemotron-3.5-lightning-free`) becomes the default for every AI job. A person's words reach it only if they tick the optional AI box on the form; otherwise rules read them. Set `BREVO_API_KEY` and a verified `BREVO_SENDER_EMAIL` to send the welcome email and every approved email for real through Brevo. Without them, emails stay local previews. `EMAIL_ALLOWLIST` limits real mail to listed addresses while testing. Sample (seed) people never get real mail. Email links point to 127.0.0.1:3417, so they open only on this Mac.

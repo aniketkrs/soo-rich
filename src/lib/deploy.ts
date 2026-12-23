@@ -49,13 +49,37 @@ export function isAllowedHost(host: string | null | undefined): boolean {
   return onVercel();
 }
 
-/** The address used in emails, share cards and links. */
+// ---- Two addresses on one deployment: the user side and the founder (admin) side. ----
+
+export const DEFAULT_ADMIN_HOST = "admin-soo-rich.vercel.app";
+export const DEFAULT_USER_URL = "https://soo-rich.vercel.app";
+
+/** The founder side's own address on a deployment. ADMIN_HOST changes it. */
+export function adminHost(): string {
+  return hostOf(process.env.ADMIN_HOST) || DEFAULT_ADMIN_HOST;
+}
+
+/** SPLIT_HOSTS=off serves both sides on every address again, as before. */
+export function hostSplitOn(): boolean {
+  return process.env.SPLIT_HOSTS !== "off";
+}
+
+export type Side = "both" | "admin" | "user";
+
+/** Which side a request's address serves. The Mac serves both on 127.0.0.1:3417. */
+export function sideFor(host: string | null | undefined): Side {
+  if (!host || isLocalHost(host) || !hostSplitOn()) return "both";
+  return host.toLowerCase() === adminHost() ? "admin" : "user";
+}
+
+/** The address used in emails, share cards and links: always the user side, never the admin address. */
 export function appBaseUrl(requestOrigin?: string | null): string {
   const explicit = process.env.APP_URL?.trim();
   if (explicit) return (/^https?:\/\//i.test(explicit) ? explicit : "https://" + explicit).replace(/\/+$/, "");
   if (requestOrigin) {
     try {
       const u = new URL(requestOrigin);
+      if (sideFor(u.host) === "admin") return userSideUrl();
       // A deployment is always served over https, even if a proxy in front reports http.
       if (isAllowedHost(u.host)) return isLocalHost(u.host) ? u.origin : "https://" + u.host;
     } catch {}
@@ -64,8 +88,15 @@ export function appBaseUrl(requestOrigin?: string | null): string {
     process.env.VERCEL_ENV === "production"
       ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
       : process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL;
-  if (isDeployed() && vercelHost) return "https://" + hostOf(vercelHost);
+  if (isDeployed() && vercelHost && sideFor(hostOf(vercelHost)) !== "admin") return "https://" + hostOf(vercelHost);
+  if (isDeployed()) return userSideUrl();
   return "http://127.0.0.1:3417";
+}
+
+/** The user side's address when the request came in on the admin address. */
+function userSideUrl(): string {
+  const prod = hostOf(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  return prod && sideFor(prod) !== "admin" ? "https://" + prod : DEFAULT_USER_URL;
 }
 
 /** This request's own address: http for the Mac, https for a deployment (whatever a proxy in front reports). */

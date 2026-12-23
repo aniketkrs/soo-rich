@@ -63,6 +63,7 @@ it("accepts the deployment's own host and its own address in links", () => {
 
 it("on a deployment: blocks founder pages and data without sign-in, keeps same-origin writes, then lets the founder in", async () => {
   vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("SPLIT_HOSTS", "off");
   vi.stubEnv("FOUNDER_PASSWORD", "night-owl-42");
   const host = "soo-rich.vercel.app", base = "https://" + host;
   const page = await proxy(req(base + "/dashboard", { headers: { host } }));
@@ -97,6 +98,7 @@ it("on a deployment: blocks founder pages and data without sign-in, keeps same-o
 
 it("on a deployment with no password, founder pages show the closed notice and data stays shut", async () => {
   vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("SPLIT_HOSTS", "off");
   vi.stubEnv("FOUNDER_PASSWORD", "");
   const host = "soo-rich.vercel.app", base = "https://" + host;
   const page = await proxy(req(base + "/people", { headers: { host } }));
@@ -118,4 +120,44 @@ it("gives a person only their own card after sign-up, never scores, routes or fl
   expect(JSON.stringify(json)).not.toMatch(/intentScore|"route"|flags|reasons|mira@example\.org/);
   const plain = await (await connections(new Request("http://127.0.0.1:3417/api/connections"))).json();
   expect(Object.keys(plain)).toEqual(["plan"]);
+});
+
+it("splits one deployment into a user address and an admin address", async () => {
+  vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "soo-rich.vercel.app");
+  vi.stubEnv("FOUNDER_PASSWORD", "night-owl-42");
+  const user = "soo-rich.vercel.app", admin = "admin-soo-rich.vercel.app";
+  const at = (host: string, path: string, method = "GET") =>
+    proxy(req("https://" + host + path, { method, headers: { host, origin: "https://" + host } }));
+
+  // User address: the sleep check and a person's own pages, never the founder desk.
+  expect(passed(await at(user, "/"))).toBe(true);
+  expect(passed(await at(user, "/result/tok"))).toBe(true);
+  expect(passed(await at(user, "/api/leads", "POST"))).toBe(true);
+  for (const p of ["/dashboard", "/people", "/founder-login", "/api/leads", "/api/metrics", "/api/stream"]) expect((await at(user, p)).status, p).toBe(404);
+  expect((await at(user, "/api/founder-login", "POST")).status).toBe(404);
+
+  // Admin address: "/" opens the founder overview behind the password.
+  const home = await at(admin, "/");
+  expect(home.status).toBe(307);
+  expect(home.headers.get("location")).toBe("https://" + admin + "/dashboard");
+  const dash = await at(admin, "/dashboard");
+  expect(dash.headers.get("location")).toBe("https://" + admin + "/founder-login?next=%2Fdashboard");
+  expect(passed(await at(admin, "/founder-login"))).toBe(true);
+  expect((await at(admin, "/api/leads")).status).toBe(401);
+  // A person's link opened on the admin address goes to the user address.
+  const own = await at(admin, "/result/tok?view=checkin");
+  expect(own.headers.get("location")).toBe("https://" + user + "/result/tok?view=checkin");
+
+  // Links made from the founder side point to the user address.
+  expect(appBaseUrl("https://" + admin)).toBe("https://" + user);
+  vi.stubEnv("ADMIN_HOST", "desk.example.org");
+  expect((await at("desk.example.org", "/")).headers.get("location")).toBe("https://desk.example.org/dashboard");
+  expect((await at(admin, "/dashboard")).status).toBe(404);
+
+  // The Mac keeps both sides on one address.
+  vi.stubEnv("VERCEL", "");
+  expect(passed(await proxy(req("http://127.0.0.1:3417/", { headers: { host: "127.0.0.1:3417" } })))).toBe(true);
+  expect((await proxy(req("http://127.0.0.1:3417/dashboard", { headers: { host: "127.0.0.1:3417" } }))).status).toBe(303);
 });
