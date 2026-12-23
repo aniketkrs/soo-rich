@@ -1,15 +1,13 @@
 import { Suspense } from "react";
-import { AppShell } from "@/components/AppShell";
-import { SleepCheckFlow } from "@/components/SleepCheckFlow";
+import { SleepCheck } from "@/components/user/SleepCheck";
 
 export const dynamic = "force-dynamic";
 
+// User screen. Public, brand-only. No founder links here.
 export default function HomePage() {
   return (
-    <AppShell>
-      <Suspense fallback={<div className="py-20 text-center text-sm text-[#BBB6D4]">Loading sleep check…</div>}>
-        <SleepCheckFlow />
-      </Suspense>
-    </AppShell>
+    <Suspense fallback={null}>
+      <SleepCheck />
+    </Suspense>
   );
 }

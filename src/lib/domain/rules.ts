@@ -18,6 +18,7 @@ export interface QuizAnswers {
   wind_down_taste?: string;
   consistency?: string;
   screen_cutoff?: string;
+  night_waking?: string; // not scored
 }
 
 export interface QuizResult {

@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/AppShell";
+import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import Link from "next/link";
@@ -40,26 +40,22 @@ export default async function UnsubscribePage({
   }
 
   return (
-    <AppShell>
-      <div className="card-night rounded-3xl p-10 text-center max-w-lg mx-auto space-y-4">
-        <div className="text-xs uppercase tracking-[0.16em] text-[#F3CD87]">Unsubscribed</div>
-        <h1 className="font-serif text-4xl text-[#FFF6E7]">
-          {lead ? "Done — all updates stopped." : "Link not found."}
-        </h1>
-        <p className="text-sm text-[#CBC6DE]">
+    <UserScreen label={lead ? "Opted out" : "Link not working"}>
+      <div className="u-top"><Brand /></div>
+      <div className="u-state">
+        <QuietMoon />
+        <h1 className="u-h1">{lead ? "You’ve opted out." : "This link isn’t working."}</h1>
+        <p className="u-sub">
           {lead
-            ? `No more emails or WhatsApp nudges will go to ${lead.email}. You can also delete your data completely from your journey page.`
-            : "This unsubscribe link does not match a current sign-up."}
+            ? "You won’t receive any more messages from this journey. Wishing you a restful night."
+            : "Open the link in your latest email again, or start a fresh sleep check."}
         </p>
-        {lead && (
-          <Link
-            href={`/result/${lead.publicToken}`}
-            className="inline-flex rounded-full border border-[#F4E8D6]/18 px-5 py-2.5 text-sm text-[#FFF6E7]"
-          >
-            Open journey / delete my data
-          </Link>
-        )}
       </div>
-    </AppShell>
+      {lead ? (
+        <Link prefetch={false} href={`/result/${lead.publicToken}`} className="u-link">See my card or delete my data</Link>
+      ) : (
+        <Link href="/" className="u-btn gold">Start fresh</Link>
+      )}
+    </UserScreen>
   );
 }

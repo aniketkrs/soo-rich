@@ -5,9 +5,13 @@ import { usePathname } from "next/navigation";
 import { Moon, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { FounderShell } from "./founder/FounderShell";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Sleep check" },
+// Two separately sendable screens:
+// - User screen: /, /result/*, /confirm/*, /unsubscribe/* — only what a user sees.
+// - Founder screen: /dashboard and every internal tool — only internal navigation.
+// Neither shell links across to the other screen, so each link can be sent on its own.
+const FOUNDER_NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/queue", label: "Review queue" },
   { href: "/replies", label: "Replies" },
@@ -19,6 +23,12 @@ const NAV_ITEMS = [
   { href: "/connections", label: "Connections" },
 ];
 
+const USER_PREFIXES = ["/result/", "/confirm/", "/unsubscribe/"];
+
+function isUserPath(pathname: string) {
+  return pathname === "/" || USER_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 export function AppShell({
   children,
   wide = false,
@@ -26,19 +36,37 @@ export function AppShell({
   children: React.ReactNode;
   wide?: boolean;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "/";
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const userScreen = isUserPath(pathname);
   const home = pathname === "/";
+  // Every founder page now sits inside the founder desk.
+  if (!userScreen) return <FounderShell><div className="f-legacy">{children}</div></FounderShell>;
   return (
     <div className="min-h-screen flex flex-col">
       {home ? <header className="landing-header">
         <Link href="/" className="wordmark">Soo Rich<span>✦</span></Link>
-        <Link href="/dashboard" className="founder">Founder dashboard <span aria-hidden="true">↗</span></Link>
+      </header> : userScreen ? <header className="sticky top-0 z-40 border-b border-[#F4E8D6]/10 bg-[#0C0A21]/88 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3CD87]/18 border border-[#F3CD87]/40 text-[#F8D89B] group-hover:bg-[#F3CD87]/28 transition">
+              <Moon className="h-4 w-4" />
+            </span>
+            <div className="leading-tight">
+              <div className="text-[13px] font-semibold tracking-[0.16em] uppercase text-[#FFF6E7]">
+                Soo Rich
+              </div>
+              <div className="text-[10px] tracking-wide text-[#BBB6D4]">
+                Sleep Intent Engine
+              </div>
+            </div>
+          </Link>
+        </div>
       </header> : <>
       <header className="sticky top-0 z-40 border-b border-[#F4E8D6]/10 bg-[#0C0A21]/88 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+          <Link href="/dashboard" className="flex items-center gap-2.5 shrink-0 group">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3CD87]/18 border border-[#F3CD87]/40 text-[#F8D89B] group-hover:bg-[#F3CD87]/28 transition">
               <Moon className="h-4 w-4" />
             </span>
@@ -53,11 +81,8 @@ export function AppShell({
           </Link>
 
           <nav className="hidden xl:flex items-center gap-0.5">
-            {NAV_ITEMS.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
+            {FOUNDER_NAV_ITEMS.map((item) => {
+              const active = pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
@@ -94,9 +119,8 @@ export function AppShell({
         {menuOpen && (
           <div className="xl:hidden border-t border-[#F4E8D6]/10 bg-[#12102C] px-4 py-3">
             <div className="grid grid-cols-2 gap-1.5">
-              {NAV_ITEMS.map((item) => {
-                const active =
-                  item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              {FOUNDER_NAV_ITEMS.map((item) => {
+                const active = pathname.startsWith(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -133,10 +157,14 @@ export function AppShell({
             <span>Concept built for Soo Rich by Aniket Kumar. Not an official Soo Rich page.</span>
           </div>
           <div className="flex items-center justify-center flex-wrap gap-4">
-            <Link href="/connections" className="hover:text-[#FFF6E7]">AI connections</Link>
-            <Link href="/docs" className="hover:text-[#FFF6E7] transition whitespace-nowrap">
-              Write-up &amp; Demo Script
-            </Link>
+            {!userScreen && (
+              <>
+                <Link href="/connections" className="hover:text-[#FFF6E7]">AI connections</Link>
+                <Link href="/docs" className="hover:text-[#FFF6E7] transition whitespace-nowrap">
+                  Write-up &amp; Demo Script
+                </Link>
+              </>
+            )}
             <span className="text-[#CBC6DE] whitespace-nowrap">Built by Aniket Kumar</span>
           </div>
         </div>

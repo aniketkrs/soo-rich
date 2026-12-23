@@ -6,16 +6,12 @@ import {
   Copy,
   Check,
   Download,
-  FastForward,
   MessageCircle,
   Mail,
   Trash2,
   ShieldAlert,
   PhoneCall,
-  ShoppingBag,
   Send,
-  ExternalLink,
-  RefreshCw,
   ArrowRight,
   Clock,
 } from "lucide-react";
@@ -119,13 +115,6 @@ interface LeadDetailPayload {
   origin: string;
 }
 
-const STAGES = [
-  { key: "launch_day", label: "Launch day", day: 1, hint: "Double-opt-in invite" },
-  { key: "night_2", label: "Night 2", day: 2, hint: "45 min before bedtime" },
-  { key: "week_1", label: "Week 1", day: 7, hint: "One-tap check-in" },
-  { key: "reorder", label: "Reorder time", day: 26, hint: "Checks stock first" },
-] as const;
-
 const QUICK_REPLIES = [
   "Fudge taste mast tha! Definitely ordering again.",
   "Box arrived slightly melted in Gurgaon afternoon heat.",
@@ -174,24 +163,6 @@ export function ResultExperience({ token }: { token: string }) {
     setTimeout(() => setToast(null), 5000);
   }
 
-  async function handleFastForward(stage: string, forceOutOfStock = false) {
-    if (!data) return;
-    setBusyAction(stage);
-    const res = await fetch(`/api/leads/${data.lead.id}/fast-forward`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage, outOfStock: forceOutOfStock }),
-    });
-    const json = await res.json();
-    setBusyAction(null);
-    if (res.ok) {
-      flash(json.summary || `Jumped to ${stage.replaceAll("_", " ")}.`);
-      await load();
-    } else {
-      flash(json.error || "Could not fast-forward.");
-    }
-  }
-
   async function handleSendReply(textToSend?: string) {
     if (!data) return;
     const text = (textToSend ?? replyText).trim();
@@ -210,21 +181,6 @@ export function ResultExperience({ token }: { token: string }) {
       await load();
     } else {
       flash(json.error || "Could not save reply.");
-    }
-  }
-
-  async function handleMarkBuyer() {
-    if (!data) return;
-    setBusyAction("buyer");
-    const res = await fetch(`/api/leads/${data.lead.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ becameBuyer: !data.lead.becameBuyer }),
-    });
-    setBusyAction(null);
-    if (res.ok) {
-      flash(!data.lead.becameBuyer ? "Marked as buyer (demo) — now feeds Loop 2 thresholds!" : "Buyer flag removed.");
-      await load();
     }
   }
 
@@ -416,28 +372,6 @@ export function ResultExperience({ token }: { token: string }) {
             </div>
           )}
 
-          {/* Action links */}
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-full bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#0C0A21] hover:bg-[#E2B588] transition"
-            >
-              Watch yourself on Founder Dashboard <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleMarkBuyer}
-              disabled={busyAction === "buyer"}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium transition cursor-pointer ${
-                lead.becameBuyer
-                  ? "border-[#9FD1BC]/50 bg-[#9FD1BC]/18 text-[#BCE5D4]"
-                  : "border-[#F4E8D6]/18 text-[#DDD9EE] hover:border-[#F3CD87]/50"
-              }`}
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              {lead.becameBuyer ? "Marked buyer (demo)" : "Mark as buyer (demo · Loop 2)"}
-            </button>
-          </div>
         </div>
 
         {/* Shareable Archetype Card (Auto-generated PNG) */}
@@ -560,15 +494,15 @@ export function ResultExperience({ token }: { token: string }) {
         </div>
       </div>
 
-      {/* HERO FEATURE: Fast-Forward Time Simulator */}
+      {/* Your ritual journey: status, Night 2 check-in and reply */}
       <section className="card-night rounded-3xl p-6 sm:p-8 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs text-[#F3CD87] font-medium">
-              <FastForward className="h-4 w-4" />
-              Simulation · confirm updates, mark a buyer and approve each draft
+              <Clock className="h-4 w-4" />
+              Your ritual journey
             </div>
-            <h2 className="font-serif text-3xl text-[#FFF6E7]">Fast-forward time</h2>
+            <h2 className="font-serif text-3xl text-[#FFF6E7]">Your journey so far</h2>
             <p className="text-xs text-[#BBB6D4]">
               Usual bedtime: <span className="font-mono text-[#FFF6E7]">{lead.bedtime} IST</span> · Night 2 is planned for{" "}
               <span className="font-mono text-[#BCE5D4]">{night2Time}</span> (45 min before, never after) · Clock:{" "}
@@ -583,42 +517,7 @@ export function ResultExperience({ token }: { token: string }) {
           )}
         </div>
 
-        {lead.marketingPaused ? <p className="text-sm">Reminders paused · {lead.pauseReason}</p> :
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {STAGES.map((s) => {
-            const day=s.key==="reorder"?prod.servings-4:s.day;
-            const passed=lead.simulatedDay>=day;
-            const active = lead.journeyStage === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                disabled={passed || busyAction !== null || Boolean(lead.deletedAt)}
-                onClick={()=>handleFastForward(s.key, s.key === "reorder" && isStockOut)}
-                className={`text-left rounded-2xl border p-4 transition cursor-pointer disabled:opacity-50 ${
-                  active
-                    ? "border-[#F3CD87] bg-[#F3CD87]/16"
-                    : passed
-                      ? "border-[#9FD1BC]/35 bg-[#9FD1BC]/8"
-                      : "border-[#F4E8D6]/12 bg-[#12102C] hover:border-[#F3CD87]/50"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-[#BBB6D4]">Day {day}</span>
-                  {busyAction === s.key ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#F3CD87]" />
-                  ) : passed ? (
-                    <Check className="h-3.5 w-3.5 text-[#9FD1BC]" />
-                  ) : (
-                    <Clock className="h-3.5 w-3.5 text-[#B4AECA]" />
-                  )}
-                </div>
-                <div className="font-medium text-sm text-[#FFF6E7] mt-1">{s.label}</div>
-                <div className="text-[11px] text-[#BBB6D4] mt-0.5">{s.hint}</div>
-              </button>
-            );
-          })}
-        </div>}
+        {lead.marketingPaused && <p className="text-sm">Reminders paused · {lead.pauseReason}</p>}
         {lead.becameBuyer && lead.simulatedDay>=2 && !lead.marketingPaused && <div className="flex flex-wrap items-center gap-3 text-sm"><span>Did you use it on Night 2?</span>{["I used it on Night 2","I skipped Night 2"].map((t,i)=><button key={t} disabled={!!busyAction} className="rounded-full bg-white/10 px-5 py-3" onClick={()=>handleSendReply(t)}>{i?"Skipped it":"Yes"}</button>)}</div>}
         {/* Simulated reply box feeding Replies inbox + STOP + Complaint pause */}
         <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-4 space-y-3">
@@ -676,14 +575,6 @@ export function ResultExperience({ token }: { token: string }) {
         </div>
       </section>
 
-      <details className="card-night p-5 rounded-2xl text-sm">
-        <summary className="cursor-pointer">Decision log · {data.audit?.length??0} records</summary>
-        {data.audit?.map(a=><details key={a.id} className="my-4">
-          <summary className="cursor-pointer text-[#F3CD87]">{a.action.replaceAll("_"," ")} · {a.actor} · {a.promptVersion}</summary>
-          <p className="my-3">{a.inputSummary}</p>
-          <pre className="whitespace-pre-wrap break-all text-xs text-[#CBC6DE]">{JSON.stringify(a.outputJson,null,2)}</pre>
-        </details>)}
-      </details>
       {/* Your Journey Timeline + Messages */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-7 card-night rounded-3xl p-6 space-y-4">
