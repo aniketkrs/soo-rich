@@ -1,0 +1,60 @@
+import { NextResponse, after } from "next/server";
+import { LeadSubmitSchema } from "@/lib/domain/schemas";
+import { listLeadsForDashboard, processLeadSubmission, retryLeadAi } from "@/lib/services/pipeline";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const filter = searchParams.get("filter") ?? "all";
+    const q = searchParams.get("q") ?? "";
+    const leads = await listLeadsForDashboard(filter, q);
+    return NextResponse.json({ leads });
+  } catch (err) {
+    console.error("GET /api/leads error", err);
+    return NextResponse.json({ error: "Failed to load leads" }, { status: 500 });
+  }
+}
+
+const checks=new Map<string,{sum:number,until:number}>();
+const attempts:number[]=[];
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const parsed = LeadSubmitSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid input" },
+        { status: 400 }
+      );
+    }
+    const now=Date.now();
+    while(attempts.length && attempts[0]<now-60000)attempts.shift();
+    const input=parsed.data;
+    if(!input.emailConsent)return NextResponse.json({error:"Please confirm consent to save this check."},{status:400});
+    if(attempts.length>=4){
+      const old=checks.get(input.challenge||"");
+      if(!old || old.until<now || old.sum!==Number(input.solution)){
+        const a=2+Math.floor(Math.random()*8),b=1+Math.floor(Math.random()*6);
+        const challenge=crypto.randomUUID();
+        if(checks.size>=32)checks.clear();
+        checks.set(challenge,{sum:a+b,until:now+60000});
+        return NextResponse.json({challenge,error:"Quick check after several entries. What is "+a+" + "+b+"?"},{status:429});
+      }
+      checks.delete(input.challenge!);
+    }
+    if(attempts.length>=9)return NextResponse.json({error:"Please wait a minute before submitting again."},{status:429});
+    attempts.push(now);
+    const origin = new URL(request.url).origin;
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    const result = await processLeadSubmission(parsed.data, { origin, ip });
+    if(process.env.NODE_ENV!=="test" && result.intent.flags.includes("ai_pending") && !result.routing.pauseMarketing){
+      after(async()=>{await retryLeadAi(result.id)});
+    }
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    console.error("POST /api/leads error", err);
+    return NextResponse.json({ error: "Could not save your sleep check" }, { status: 500 });
+  }
+}

@@ -1,0 +1,18 @@
+node_modules
+.next
+out
+build
+.vercel
+.env
+.env.local
+.env*.local
+data/pglite
+*.log
+.DS_Store
+coverage
+next-env.d.ts
+tsconfig.tsbuildinfo
+.env.*
+!.env.example
+
+/Soo Rich Offline.html
