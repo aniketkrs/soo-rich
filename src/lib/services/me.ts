@@ -35,7 +35,7 @@ export async function buildMe(db: AppDb, lead: Lead) {
     night2: night2 ? { subject: night2.subject, body: night2.body, id: night2.id } : null,
     lastReply: reps[0] ? { text: reps[0].text, at: reps[0].createdAt.toISOString() } : null,
     createdAt: lead.createdAt.toISOString(),
-    // On a deployment the data lives only in that server copy, so the phone keeps its own copy of this card.
+    // With temporary PGlite the phone keeps its own card copy; shared PostgreSQL does not need this fallback.
     temporary: usesTemporaryStorage(),
   };
 }

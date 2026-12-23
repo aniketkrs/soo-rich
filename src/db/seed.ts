@@ -1,7 +1,7 @@
 import "dotenv/config";
 import crypto from "node:crypto";
-import { count } from "drizzle-orm";
-import { ensureDbReady, schema } from "./index";
+import { count, sql } from "drizzle-orm";
+import { ensureDbReady, getDbBackend, schema } from "./index";
 import {
   SEED_EVAL_CASES,
   SEED_EXPERIMENTS,
@@ -38,7 +38,9 @@ function uid(prefix: string, seedIdx: number): string {
 }
 
 export async function runSeedIfEmpty(force = false): Promise<{ seeded: boolean; leadsCount: number }> {
-  const db = await ensureDbReady();
+  const database = await ensureDbReady();
+  return database.transaction(async db => {
+  if (getDbBackend() === "postgres") await db.execute(sql`select pg_advisory_xact_lock(1834903722)`);
   const [{ value: existingLeads }] = await db.select({ value: count() }).from(schema.leads);
   if (!force && Number(existingLeads) > 0) {
     return { seeded: false, leadsCount: Number(existingLeads) };
@@ -435,6 +437,7 @@ export async function runSeedIfEmpty(force = false): Promise<{ seeded: boolean; 
   ]);
 
   return { seeded: true, leadsCount: blueprints.length };
+  });
 }
 
 if (require.main === module || process.argv[1]?.endsWith("seed.ts")) {
