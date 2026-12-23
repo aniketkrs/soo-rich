@@ -223,12 +223,6 @@ export default function DashboardPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/connections" className="rounded-full border border-white/20 px-4 py-2 text-xs">AI connections</Link>
-            <Link
-              href="/"
-              className="rounded-full bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#0C0A21] hover:bg-[#E2B588]"
-            >
-              + Take the check
-            </Link>
             <button
               type="button"
               onClick={() => setRefreshKey((k) => k + 1)}
