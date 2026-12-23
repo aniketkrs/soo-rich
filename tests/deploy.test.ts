@@ -135,7 +135,10 @@ it("splits one deployment into a user address and an admin address", async () =>
   expect(passed(await at(user, "/"))).toBe(true);
   expect(passed(await at(user, "/result/tok"))).toBe(true);
   expect(passed(await at(user, "/api/leads", "POST"))).toBe(true);
-  for (const p of ["/dashboard", "/people", "/founder-login", "/api/leads", "/api/metrics", "/api/stream"]) expect((await at(user, p)).status, p).toBe(404);
+  for (const p of ["/dashboard", "/people", "/api/leads", "/api/metrics", "/api/stream"]) expect((await at(user, p)).status, p).toBe(404);
+  const bookmarkedLogin = await at(user, "/founder-login");
+  expect(bookmarkedLogin.status).toBe(307);
+  expect(bookmarkedLogin.headers.get("location")).toBe("https://" + admin + "/founder-login");
   expect((await at(user, "/api/founder-login", "POST")).status).toBe(404);
 
   // Admin address: "/" opens the founder overview behind the password.
