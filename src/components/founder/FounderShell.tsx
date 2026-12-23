@@ -26,11 +26,11 @@ type Counts = { approvals: number; replies: number; review: number };
 export function FounderShell({ children }: { children: React.ReactNode }) {
   const path = usePathname() ?? "/dashboard";
   const [counts, setCounts] = useState<Counts | null>(null);
-  const [host, setHost] = useState<{ temporary: boolean; signIn: boolean } | null>(null);
+  const [host, setHost] = useState<{ temporary: boolean; signIn: boolean; backend?: string } | null>(null);
   useEffect(() => {
     fetch("/api/metrics", { cache: "no-store" })
       .then((r) => r.json())
-      .then((m) => setHost({ temporary: !!m.temporaryStorage, signIn: !!m.founderSignIn }))
+      .then((m) => setHost({ temporary: !!m.temporaryStorage, signIn: !!m.founderSignIn, backend: m.dbBackend }))
       .catch(() => {});
   }, []);
   useEffect(() => {
@@ -74,7 +74,7 @@ export function FounderShell({ children }: { children: React.ReactNode }) {
         <div className="f-navlabel">The system</div>
         {SYSTEM.map(item)}
         <div className="f-sidefoot">
-          <span className="f-demo"><Inbox size={12} aria-hidden="true" /> {host?.temporary ? "Hosted demo" : "Local demo"}</span>
+          <span className="f-demo"><Inbox size={12} aria-hidden="true" /> {host?.backend === "postgres" ? "Shared demo" : host?.temporary ? "Hosted demo" : "Local demo"}</span>
           <p style={{ margin: "8px 0 0" }}>The system prepares. You decide. Nothing moves without your yes.</p>
           <p style={{ margin: "8px 0 0" }}>Built by Aniket Kumar. Not an official Soo Rich page.</p>
           {host?.signIn && (
