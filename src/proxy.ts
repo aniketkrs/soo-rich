@@ -1,5 +1,5 @@
 import {NextResponse,type NextRequest} from "next/server";
-import {isAllowedHost,isDeployed,isLocalHost,requestOrigin} from "@/lib/deploy";
+import {appBaseUrl,isAllowedHost,isDeployed,isLocalHost,requestOrigin,sideFor} from "@/lib/deploy";
 import {FOUNDER_COOKIE,founderGate,isFounderRequest,isPublicPath} from "@/lib/founder-auth";
 
 export async function proxy(request:NextRequest){
@@ -16,6 +16,23 @@ export async function proxy(request:NextRequest){
   }
 
   const path=request.nextUrl.pathname;
+  // Two addresses on a deployment: the admin address serves the founder desk, every other address the user side.
+  const side=sideFor(host);
+  const founderOnly=!isPublicPath(path,request.method)||path==="/founder-login"||path.startsWith("/api/founder-log");
+  if(side==="user"&&founderOnly){
+    return new Response("Not found",{status:404,headers:{"Cache-Control":"no-store"}});
+  }
+  if(side==="admin"){
+    if(path==="/"){
+      const res=NextResponse.redirect(new URL("/dashboard",requestOrigin(request)),307);
+      res.headers.set("Cache-Control","no-store");
+      return res;
+    }
+    // A person's own pages live on the user address, so their links keep working from either one.
+    if(/^\/(result|confirm|unsubscribe)\//.test(path)){
+      return NextResponse.redirect(new URL(path+request.nextUrl.search,appBaseUrl()),308);
+    }
+  }
   const founder=await isFounderRequest(request.cookies.get(FOUNDER_COOKIE)?.value);
   if(!founder && !isPublicPath(path,request.method)){
     const closed=founderGate()==="closed";
