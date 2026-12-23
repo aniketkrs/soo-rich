@@ -47,7 +47,7 @@ function People() {
         ) : rows.length === 0 ? (
           <div className="f-empty"><b>No one here yet.</b>Try another stage, or take the sleep check yourself to see a new person arrive.</div>
         ) : (
-          <table className="f-table">
+          <table className="f-table f-people-table">
             <thead><tr><th>Name</th><th>Score</th><th>In their own words</th><th>Bedtime</th><th>Joined</th><th>Stage</th></tr></thead>
             <tbody>
               {rows.map((l) => {

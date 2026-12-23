@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BookOpen, Brain, ClipboardCheck, FlaskConical, Inbox, LayoutDashboard, Mail, MessageSquareText, Plug, Scale, ShieldAlert, Sparkles, Users } from "lucide-react";
+import { BookOpen, Brain, ClipboardCheck, FlaskConical, Inbox, LayoutDashboard, Mail, Menu, MessageSquareText, Plug, Scale, ShieldAlert, Sparkles, Users, X } from "lucide-react";
 
 // Founder desk navigation. It never links to the user screen.
 const DESK = [
@@ -25,6 +25,7 @@ type Counts = { approvals: number; replies: number; review: number };
 
 export function FounderShell({ children }: { children: React.ReactNode }) {
   const path = usePathname() ?? "/dashboard";
+  const [menuOpen, setMenuOpen] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [host, setHost] = useState<{ temporary: boolean; signIn: boolean } | null>(null);
   useEffect(() => {
@@ -56,7 +57,7 @@ export function FounderShell({ children }: { children: React.ReactNode }) {
     const c = "count" in n && n.count && counts ? counts[n.count] : 0;
     const Icon = n.icon;
     return (
-      <Link key={n.href} href={n.href} className="f-nav" aria-current={active ? "page" : undefined}>
+      <Link key={n.href} href={n.href} className="f-nav" onClick={() => setMenuOpen(false)} aria-current={active ? "page" : undefined}>
         <Icon size={17} aria-hidden="true" /> {n.label}
         {c > 0 && <span className="count" aria-label={`${c} waiting`}>{c}</span>}
       </Link>
@@ -64,11 +65,13 @@ export function FounderShell({ children }: { children: React.ReactNode }) {
   };
   return (
     <div className="f-app">
-      <nav className="f-side" aria-label="Founder desk">
-        <Link href="/dashboard" className="f-brand">
+      <nav className="f-side" aria-label="Founder desk" data-menu-open={menuOpen}>
+        <div className="f-mobilebar"><Link href="/dashboard" className="f-brand" onClick={() => setMenuOpen(false)}>
           <b>Soo Rich <Sparkles size={16} aria-hidden="true" /></b>
           <span>Founder desk · private</span>
         </Link>
+        <button type="button" className="f-nav-toggle" aria-label={menuOpen ? "Close founder menu" : "Open founder menu"} aria-expanded={menuOpen} aria-controls="founder-nav-links" onClick={() => setMenuOpen((v) => !v)}>{menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}<span>{menuOpen ? "Close" : "Menu"}</span></button></div>
+        <div id="founder-nav-links" className="f-navlinks">
         <div className="f-navlabel">Daily desk</div>
         {DESK.map(item)}
         <div className="f-navlabel">The system</div>
@@ -82,6 +85,7 @@ export function FounderShell({ children }: { children: React.ReactNode }) {
               <button type="submit" className="f-signout">Sign out</button>
             </form>
           )}
+        </div>
         </div>
       </nav>
       <main className="f-main">

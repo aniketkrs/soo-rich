@@ -102,7 +102,7 @@ export function SleepCheck() {
     return (
       <UserScreen sky="tall" label="Soo Rich sleep check">
         <div className="u-top"><Brand /></div>
-        <div style={{ height: 372 }} />
+        <div className="u-home-space" aria-hidden="true" />
         <h1 className="u-h1 u-in">A quieter mind.<br />A gentler night.</h1>
         <p className="u-sub u-center u-in" style={{ fontSize: 18 }}>A short sleep check to find one small<br />thing to try before bed.</p>
         <div className="u-grow" style={{ minHeight: 40 }} />
@@ -131,7 +131,7 @@ export function SleepCheck() {
           </div>
         </div>
         <div className="u-grow" />
-        <div style={{ margin: "30px -24px 24px" }}><Ripples /></div>
+        <div className="u-question-ripple"><Ripples /></div>
         <button className="u-btn gold" disabled={sel === undefined} onClick={() => { if (qi < UI_QUESTIONS.length - 1) setQi(qi + 1); else { void fetch("/api/completion", { method: "POST" }).catch(() => {}); setView("words"); } }}>Continue</button>
       </UserScreen>
     );
