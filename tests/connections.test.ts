@@ -37,7 +37,7 @@ it("routes a consented lead through Gemini while keeping local approvals and red
  expect(mock).toHaveBeenCalledTimes(2);
  expect(mock.mock.calls[1][1].body).not.toContain("new@example.org");
  expect((await getLeadFullByToken(res.publicToken))?.audit[0].outputJson.provider).toBe("gemini:sample-model");
- expect(await (await GET()).text()).not.toContain(key);
+ expect(await (await GET(new Request(origin+"/api/connections",{headers:{"x-soo-founder":"1"}}))).text()).not.toContain(key);
  const db=await ensureDbReady();
  expect(JSON.stringify(await db.select().from(schema.auditLogs))).not.toContain(key);
  expect(JSON.stringify(await db.select().from(schema.systemConfig))).not.toContain(key);
@@ -65,7 +65,7 @@ it("replaces the right pending draft when a delayed model changes the route",asy
 it("repairs malformed JSON once, marks fallback, and honours the call cap",async()=>{
  const mock=vi.fn().mockImplementationOnce(async()=>gem(ping)).mockImplementation(async()=>gem("bad JSON"));
  vi.stubGlobal("fetch",mock);expect((await submit(auth)).ok).toBe(true);
- const {used}=await (await GET()).json();
+ const {used}=await (await GET(new Request(origin+"/api/connections",{headers:{"x-soo-founder":"1"}}))).json();
  await submit({action:"save",consent:true,limit:used+2,allowance:.02,plan:allJobs("gemini")});
  const input={note:lead.openAnswer,archetype:"overthinker" as const,sleepScore:60,underBudget:true,allowed:["gemini"]};
  const out=await runIntentRead(input);

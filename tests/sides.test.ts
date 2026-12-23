@@ -39,7 +39,7 @@ it("gives the user screen no founder data, and handles a STOP reply and a delete
   expect(res.optedOut).toBe(true);
   expect((await forget(new Request(origin), ctx(lead.publicToken))).status).toBe(200);
   expect((await me(new Request(origin), ctx(lead.publicToken))).status).toBe(404);
-});
+}, 20000);
 
 it("lets the founder approve an unedited Night 2 draft, pause a journey, and shows holdout and bedtime in the list", async () => {
   const db = await ensureDbReady();

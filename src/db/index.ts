@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import * as schema from "./schema";
 import { BOOTSTRAP_SQL_STATEMENTS } from "./bootstrap-sql";
+import { isDeployed } from "@/lib/deploy";
 
 export type AppDb = PgliteDatabase<typeof schema>;
 
@@ -21,14 +22,25 @@ export function getDbBackend(): "pglite" {
   return "pglite";
 }
 
+/** True when data does not outlive the server copy: tests, and any deployment (its disk is temporary). */
+export function usesTemporaryStorage(): boolean {
+  return process.env.NODE_ENV === "test" || isDeployed();
+}
+
 function initDb(): AppDb {
   const state = g.__soorichDb!;
   if (state.db) return state.db;
 
-  // Embedded Postgres (PGlite) for local dev/demo without requiring Docker or external DB
-  const dataDir = path.join(process.cwd(), "data", "pglite");
-  fs.mkdirSync(dataDir, { recursive: true });
-  const client = new PGlite(process.env.NODE_ENV === "test" ? "memory://" : dataDir);
+  // Embedded Postgres (PGlite), no Docker or external database needed.
+  // On the Mac it is saved in data/pglite. On a deployment it lives in memory: each server copy
+  // starts with the demo data and loses new sign-ups when it is recycled (see usesTemporaryStorage).
+  let target = "memory://";
+  if (!usesTemporaryStorage()) {
+    const dataDir = path.join(process.cwd(), "data", "pglite");
+    fs.mkdirSync(dataDir, { recursive: true });
+    target = dataDir;
+  }
+  const client = new PGlite(target);
   state.pglite = client;
   state.db = drizzlePglite(client, { schema });
   state.backend = "pglite";

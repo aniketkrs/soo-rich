@@ -39,6 +39,8 @@ export function AppShell({
   const pathname = usePathname() ?? "/";
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // The founder sign-in page stands alone, outside both shells.
+  if (pathname === "/founder-login") return <>{children}</>;
   const userScreen = isUserPath(pathname);
   const home = pathname === "/";
   // Every founder page now sits inside the founder desk.

@@ -1,3 +1,5 @@
+import { appBaseUrl } from "@/lib/deploy";
+
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
 }
@@ -13,8 +15,8 @@ export function formatInr(amount: number): string {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
 }
 
-export function getAppBaseUrl(): string {
-  return "http://127.0.0.1:3417";
+export function getAppBaseUrl(requestOrigin?: string | null): string {
+  return appBaseUrl(requestOrigin);
 }
 
 export function routeBadgeStyle(route: string): string {

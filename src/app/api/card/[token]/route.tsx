@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
+import { getAppBaseUrl } from "@/lib/utils";
 import { ARCHETYPES, PRODUCTS, type ArchetypeId, type ProductId } from "@/lib/domain/catalog";
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,6 @@ export async function GET(req: Request, context: {params: Promise<{token:string}
       <div style={{display:"flex",fontSize:wide?26:36,marginTop:18}}>{arch.tagline}</div>
       <div style={{display:"flex",fontSize:wide?21:30,marginTop:20,color:"#d4cfea"}}>{text}</div>
     </div>
-    <div style={{display:"flex",fontSize:wide?20:26,color:"#ffe1a6"}}>Take the sleep check · 127.0.0.1:3417</div>
+    <div style={{display:"flex",fontSize:wide?20:26,color:"#ffe1a6"}}>Take the sleep check · {new URL(getAppBaseUrl(new URL(req.url).origin)).host}</div>
   </div>,{width:W,height:H,fonts,headers:{"Cache-Control":"private, no-store"}});
 }

@@ -1,6 +1,7 @@
 import {z} from "zod";
 import {connect,disconnect,routeJobs,signIn,view} from "@/lib/ai/cloud";
 import {providers,jobs} from "@/lib/ai/providers";
+import {isDeployed,LOCAL_HOSTS} from "@/lib/deploy";
 
 export const dynamic="force-dynamic";
 const remote=z.enum(["gemini","openai","anthropic","codex","claude","gateway"]);
@@ -13,10 +14,15 @@ const event=z.discriminatedUnion("action",[
 function result(data:object,status=200){
  return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 }
-export async function GET(){return result(await view())}
+// People taking the sleep check only need to know which AI services the plan may use (for the consent box).
+export async function GET(req:Request){
+  const v=await view();
+  return result(req.headers.get("x-soo-founder")==="1"?v:{plan:v.plan});
+}
 export async function POST(req:Request){
   const host=req.headers.get("host");
-  if(!["127.0.0.1:3417","localhost:3417"].includes(host||"")||!(req.headers.get("origin")==="http://"+host||(["null",null].includes(req.headers.get("origin"))&&req.headers.get("sec-fetch-site")==="same-origin"))||req.headers.get("x-soo-settings")!=="1"||!req.headers.get("content-type")?.startsWith("application/json"))return result({error:"Use the local Connections screen."},403);
+  if(isDeployed())return result({error:"On a deployment, AI keys come from its environment variables (AI_GATEWAY_API_KEY, AI_GATEWAY_MODEL)."},403);
+  if(!(LOCAL_HOSTS as readonly string[]).includes(host||"")||!(req.headers.get("origin")==="http://"+host||(["null",null].includes(req.headers.get("origin"))&&req.headers.get("sec-fetch-site")==="same-origin"))||req.headers.get("x-soo-settings")!=="1"||!req.headers.get("content-type")?.startsWith("application/json"))return result({error:"Use the local Connections screen."},403);
   const parsed=event.safeParse(await req.json().catch(()=>null));
   if(!parsed.success)return result({error:"Check your model, usage limits and permission."},400);
   const input=parsed.data;

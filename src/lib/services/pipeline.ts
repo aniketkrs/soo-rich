@@ -1,7 +1,8 @@
 import {chosen,modelLabel,selection,dailyCap,usageDate} from "@/lib/ai/cloud";
 import crypto from "node:crypto";
 import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
-import { ensureDbReady, getDbBackend, schema } from "@/db";
+import { ensureDbReady, getDbBackend, schema, usesTemporaryStorage } from "@/db";
+import { founderGate } from "@/lib/founder-auth";
 import { runSeedIfEmpty } from "@/db/seed";
 import {
   ARCHETYPES, APPROVED_CLAIMS_LIBRARY,
@@ -150,7 +151,7 @@ export async function processLeadSubmission(
   meta: { ip?: string; origin?: string }
 ) {
   const db = await dbWithSeed();
-  const origin = (meta.origin || getAppBaseUrl()).replace(/\/$/, "");
+  const origin = getAppBaseUrl(meta.origin).replace(/\/$/, "");
   const cleanEmail = normalizeEmail(input.email);
   const phoneCheck = validatePhone(input.phone);
   const cleanPhone = phoneCheck.valid ? phoneCheck.normalized : null;
@@ -1155,6 +1156,8 @@ export async function getLiveMetrics() {
     },
     stockState,
     dbBackend: getDbBackend(),
+    temporaryStorage: usesTemporaryStorage(),
+    founderSignIn: founderGate() === "password",
     liveAiConfigured: isLiveAiAvailable() || chosen().length>0,
     aiProvider:chosen().length?chosen().join(" + "):getActiveAiProviderLabel(),
     liveEmailConfigured: false,

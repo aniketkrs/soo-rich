@@ -13,7 +13,11 @@ type Me = {
   helplines: { name: string; number: string }[]; stage: string; night2Ready: boolean;
   welcome: { subject: string | null; body: string } | null; night2: { subject: string | null; body: string } | null;
   lastReply: { text: string; at: string } | null;
+  temporary?: boolean;
 };
+
+const PHONE_COPY_NOTE = "This demo link keeps sign-ups for a short time only, so you’re seeing the copy of your card saved on this phone.";
+import { dropPhoneCopy, readPhoneCopy, savePhoneCopy } from "@/lib/ui/phone-copy";
 type View = "card" | "saved" | "journey" | "checkin" | "thanks" | "share" | "delete";
 
 const QUICK = ["I tried it", "I slept a little better", "It took too long", "I forgot", "I have a question"];
@@ -27,13 +31,21 @@ export function ResultJourney({ token }: { token: string }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [phoneCopy, setPhoneCopy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/me/${encodeURIComponent(token)}`, { cache: "no-store" });
-      if (r.status === 404) { setState("missing"); return; }
+      if (r.status === 404) {
+        const copy = readPhoneCopy<Me>(token);
+        if (copy) { setMe(copy); setPhoneCopy(true); setState("ok"); return; }
+        setState("missing"); return;
+      }
       if (!r.ok) throw new Error();
-      setMe(await r.json());
+      const fresh = (await r.json()) as Me;
+      if (fresh.temporary) savePhoneCopy(token, fresh); else dropPhoneCopy(token);
+      setMe(fresh);
+      setPhoneCopy(false);
       setState("ok");
     } catch { setState("error"); }
   }, [token]);
@@ -119,6 +131,7 @@ export function ResultJourney({ token }: { token: string }) {
         saved={me.emailUpdates ? "email" : "private"}
         onShare={() => setView("share")}
         onContinue={() => setView(params.get("welcome") && !me.night2Ready ? "saved" : "journey")}
+        note={phoneCopy ? <p className="u-note" style={{ marginTop: 14 }}>{PHONE_COPY_NOTE}</p> : undefined}
       />
     );
 
@@ -165,6 +178,7 @@ export function ResultJourney({ token }: { token: string }) {
           const text = [quick, note.trim()].filter(Boolean).join(". ");
           try {
             const r = await fetch(`/api/me/${encodeURIComponent(token)}/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+            if (r.status === 404 && phoneCopy) { setErr("This demo link was reset, so your reply couldn’t be saved. Your card is still on this phone."); return; }
             if (!r.ok) throw new Error();
             await load();
             setView("thanks");
@@ -189,7 +203,7 @@ export function ResultJourney({ token }: { token: string }) {
       <UserScreen label="Delete my data">
         <div className="u-top"><Brand /></div>
         <div className="u-state"><h1 className="u-h1">Delete everything?</h1><p className="u-sub">Your answers, card and messages will be removed from Soo Rich. This can’t be undone.</p></div>
-        <button className="u-btn soft" onClick={async () => { await fetch(`/api/me/${encodeURIComponent(token)}`, { method: "DELETE" }); setState("missing"); }}>Yes, delete my data</button>
+        <button className="u-btn soft" onClick={async () => { await fetch(`/api/me/${encodeURIComponent(token)}`, { method: "DELETE" }).catch(() => {}); dropPhoneCopy(token); setState("missing"); }}>Yes, delete my data</button>
         <button className="u-link" style={{ marginTop: 8 }} onClick={() => setView("journey")}>Keep it</button>
       </UserScreen>
     );
