@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import {AppShell} from "@/components/AppShell";
+import {FounderShell} from "@/components/FounderShell";
 import {Button} from "@/components/ui/button";
 import {allJobs,providers,providerIds,jobs,jobIds,type ConnectionView,type Provider} from "@/lib/ai/providers";
 import {KeyRound,Monitor,UserRound,Check,ArrowDown,LockKeyhole} from "lucide-react";
@@ -38,11 +38,14 @@ export default function Connections(){
   }
   const ready=view?.entries[p].ready;
   const cloud=Object.values(plan).some(x=>x!=="ollama");
-  return <AppShell>
+  return <FounderShell wide={false}>
     <div className="connections space-y-6">
       <div className="eyebrow"><LockKeyhole size={16}/> Connections · this Mac</div>
       <h1 className="font-serif text-5xl sm:text-6xl">Choose who reads each note.</h1>
       <p className="max-w-2xl text-[#CBC6DE]">Start locally or use an account you already have. Each model works from the same approvals, examples and buyer outcomes. Those records stay in one local database. This does not train a provider’s model.</p>
+      <div className="rounded-2xl border border-[#E07A68]/60 bg-[#E07A68]/14 px-4 py-3 text-sm text-[#F2CFC8] leading-relaxed">
+        <strong className="text-[#FFF6E7]">Fictional inputs &amp; permission warning:</strong> Never paste passwords, browser cookies or subscription tokens. External providers stay off until you tick the processing permission checkbox below, and each participant separately opts in on the sleep check form.
+      </div>
       {view && <>
         <div className="flex items-center flex-wrap gap-3 text-sm">
           <b className="text-[#F8D89B]">Active now</b>
@@ -99,5 +102,5 @@ export default function Connections(){
         </fieldset>
       </>}
     </div>
-  </AppShell>
+  </FounderShell>
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
 import { ActorBadge } from "@/components/Badge";
 import { TOUCHPOINT_LABELS, type TouchpointId } from "@/lib/domain/catalog";
 import { formatShortDate } from "@/lib/utils";
@@ -59,15 +59,18 @@ export default function RepliesPage() {
   }
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-6">
-        <div className="space-y-1 max-w-3xl">
-          <div className="flex items-center gap-2">
-            <ActorBadge actor="ai" label="AI tags touchpoints & drafts safe answers" />
+        <div className="space-y-1.5 max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <ActorBadge actor="ai" label="AI tags touchpoints · human approves replies" />
+            <span className="rounded-full border border-[#E07A68]/40 bg-[#E07A68]/14 px-2.5 py-0.5 font-mono text-[10px] text-[#F2A799]">
+              Problem reply pauses nurture &amp; holds reorder
+            </span>
           </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">Replies Inbox</h1>
+          <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">Replies Inbox</h1>
           <p className="text-sm text-[#CBC6DE]">
-            Every customer reply across English, Hindi, and Hinglish — tagged by touchpoint, sentiment, and reorder likelihood. Negative replies and delivery delays pause marketing automatically until closed.
+            Every customer reply across English, Hindi, and Hinglish — tagged by touchpoint, sentiment, and reorder likelihood. Negative replies and delivery delays pause marketing automatically until closed. Late delivery outranks reminders.
           </p>
         </div>
 
@@ -109,20 +112,31 @@ export default function RepliesPage() {
 
         <div className="space-y-3">
           {replies.map((r) => (
-            <div key={r.id} className="card-night rounded-2xl p-5 space-y-3">
+            <div
+              key={r.id}
+              className={`rounded-2xl p-5 space-y-3 border ${
+                !r.isSeed && (r.isComplaint || r.isDeliveryDelay)
+                  ? "bg-[#201622] border-[#E07A68]/65"
+                  : "card-night border-[#F4E8D6]/12"
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-sm text-[#FFF6E7]">{r.leadName}</span>
-                  {r.isSeed && <span className="rounded bg-[#FFF6E7]/8 px-1.5 py-0.5 text-[9px] uppercase text-[#B6B1CE]">Seed</span>}
-                  <span className="rounded-full bg-[#B8A7D9]/16 text-[#D2C6EA] border border-[#B8A7D9]/30 px-2 py-0.5 text-[11px]">
+                  {r.isSeed ? (
+                    <span className="rounded-full border border-[#F4E8D6]/18 bg-[#FFF6E7]/8 px-2 py-0.5 font-mono text-[9px] uppercase text-[#B6B1CE]">Simulated</span>
+                  ) : (
+                    <span className="rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/18 px-2 py-0.5 font-mono text-[9px] uppercase text-[#BCE5D4]">Live</span>
+                  )}
+                  <span className="rounded-full bg-[#B8A7D9]/16 text-[#D2C6EA] border border-[#B8A7D9]/35 px-2.5 py-0.5 text-[11px]">
                     {TOUCHPOINT_LABELS[r.touchpoint] ?? r.touchpoint}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] ${
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] ${
                       r.sentiment === "positive"
                         ? "bg-[#9FD1BC]/16 text-[#BCE5D4]"
                         : r.sentiment === "negative"
-                          ? "bg-[#E07A68]/16 text-[#F2A799]"
+                          ? "bg-[#E07A68]/18 text-[#F2A799]"
                           : "bg-[#FFF6E7]/10 text-[#C9BAA9]"
                     }`}
                   >
@@ -131,46 +145,53 @@ export default function RepliesPage() {
                   <span className="font-mono text-[11px] text-[#BBB6D4]">
                     Reorder {r.reorderLikelihood}%
                   </span>
+                  {r.isComplaint && (
+                    <span className="rounded-full border border-[#E07A68]/50 bg-[#E07A68]/20 text-[#F2A799] px-2.5 py-0.5 font-mono text-[10px]">
+                      Nurture paused · Reorder on hold
+                    </span>
+                  )}
                   {r.isDeliveryDelay && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[11px]">
-                      <AlertTriangle className="h-3 w-3" /> Delivery delay escalated
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#E07A68]/50 bg-[#E07A68]/18 text-[#F2A799] px-2.5 py-0.5 text-[11px]">
+                      <AlertTriangle className="h-3 w-3" /> Delivery delay · outranks reminder
                     </span>
                   )}
                   {r.isStop && (
-                    <span className="rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[11px]">
-                      STOP honored
+                    <span className="rounded-full border border-[#F3CD87]/45 bg-[#F3CD87]/16 text-[#F8D89B] px-2.5 py-0.5 font-mono text-[10px]">
+                      Opted out · STOP honored
                     </span>
                   )}
                 </div>
                 <span className="text-[11px] text-[#B4AECA]">
-                  {r.channel} · {r.language.toUpperCase()} · {formatShortDate(r.createdAt)}
+                  {r.channel} preview · {r.language.toUpperCase()} · {formatShortDate(r.createdAt)}
                 </span>
               </div>
 
-              <p className="text-sm text-[#EDE3D6]">&ldquo;{r.text}&rdquo;</p>
+              <p className="font-serif text-xl sm:text-2xl text-[#FFF6E7] leading-snug">&ldquo;{r.text}&rdquo;</p>
 
-              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#12102C] p-3 text-xs space-y-1.5">
+              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] p-3.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between text-[#BBB6D4]">
-                  <span>Drafted safe reply</span>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#F8D89B]">
+                    Drafted safe reply {r.draftStatus === "pending" ? "· pending founder approval" : ""}
+                  </span>
                   <span className="font-mono text-[10px]">{r.draftStatus}</span>
                 </div>
-                <p className="text-[#DDD9EE]">{r.draftReply}</p>
+                <p className="text-[#EDE3D6]">{r.draftReply}</p>
                 <div className="text-[11px] text-[#B4AECA]">Reason: {r.aiReason}</div>
               </div>
 
               {r.draftStatus === "pending" && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => updateDraft(r.id, "approved")}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#9FD1BC] px-3 py-1.5 text-xs font-semibold text-[#0C0A21] cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1 rounded-full bg-[#9FD1BC] px-4 py-1.5 text-xs font-semibold text-[#1B1530] cursor-pointer"
                   >
-                    <Check className="h-3.5 w-3.5" /> Approve &amp; send draft
+                    <Check className="h-3.5 w-3.5" /> Approve &amp; send draft (local preview)
                   </button>
                   <button
                     type="button"
                     onClick={() => updateDraft(r.id, "closed")}
-                    className="rounded-full border border-[#F4E8D6]/16 px-3 py-1.5 text-xs text-[#DDD9EE] cursor-pointer"
+                    className="min-h-[40px] rounded-full border border-[#F4E8D6]/18 px-4 py-1.5 text-xs text-[#DDD9EE] cursor-pointer"
                   >
                     Close ticket (unpause marketing)
                   </button>
@@ -180,6 +201,6 @@ export default function RepliesPage() {
           ))}
         </div>
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }

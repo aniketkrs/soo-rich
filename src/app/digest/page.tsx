@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
 import { ActorBadge } from "@/components/Badge";
 import { TOUCHPOINT_LABELS, type TouchpointId } from "@/lib/domain/catalog";
 import { RefreshCw, Sparkles, MessageSquareWarning } from "lucide-react";
@@ -53,7 +53,7 @@ export default function DigestPage() {
   }, [load]);
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1 max-w-3xl">
@@ -189,6 +189,6 @@ export default function DigestPage() {
           </>
         )}
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }

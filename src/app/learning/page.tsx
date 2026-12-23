@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
 import { ActorBadge } from "@/components/Badge";
 import {
   ResponsiveContainer,
@@ -165,16 +165,16 @@ export default function LearningPage() {
   }
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-8">
         <div className="space-y-2 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2">
             <ActorBadge actor="ai" label="System suggests" />
-            <ActorBadge actor="human" label="Founder accepts" />
+            <ActorBadge actor="human" label="Founder accepts · no AI self-promotion" />
           </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">How the System Learned</h1>
+          <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">How the System Learned</h1>
           <p className="text-sm text-[#CBC6DE]">
-            Four weeks of simulated history sit alongside local decisions. The founder signs off on changes to scores and prompts. Night 2 traffic adapts within each experiment.
+            Four weeks of simulated history sit alongside local decisions. Message approvals (Loop 1) and buyer outcomes (Loop 2) stay separate. The founder signs off on changes to scores and prompts.
           </p>
         </div>
 
@@ -369,13 +369,16 @@ export default function LearningPage() {
                       .map((p) => (
                         <tr key={p.id}>
                           <td className="py-3 pr-4">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono text-[#FFF6E7] font-medium">{p.version}</span>
                               {p.isActive && (
                                 <span className="rounded-full bg-[#9FD1BC]/18 text-[#BCE5D4] px-2 py-0.5 text-[10px]">
                                   Active
                                 </span>
                               )}
+                              <span className="rounded-full border border-[#F4E8D6]/14 bg-[#FFF6E7]/6 text-[#BBB6D4] px-2 py-0.5 font-mono text-[9px] uppercase">
+                                {p.measured ? "Measured" : "Simulated"}
+                              </span>
                             </div>
                             <div className="text-[11px] text-[#B6B1CE] mt-0.5 max-w-md">{p.summary}</div>
                           </td>
@@ -440,7 +443,7 @@ export default function LearningPage() {
                             : "bg-[#FFF6E7]/10 text-[#D2CDE4]"
                         }`}
                       >
-                        {b.hasClearWinner ? "Winner shifting" : "No clear winner yet"}
+                        {b.hasClearWinner ? "Winner shifting" : "Inconclusive · no clear winner"}
                       </span>
                     </div>
                     <p className="text-xs text-[#CBC6DE]">{b.verdict}</p>
@@ -503,6 +506,6 @@ export default function LearningPage() {
           </>
         )}
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }
