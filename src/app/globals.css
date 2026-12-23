@@ -4,7 +4,7 @@
 @font-face{font-family:DM;src:url('/fonts/660acf689794c992-s.p.2_mbdogr7ni8i.woff2');font-weight:100 900;font-display:swap}
 @font-face{font-family:Noto;src:url('/fonts/a582cd8757547b1f-s.p.2oqonvbxcl6a7.woff2');unicode-range:U+0900-097F;font-display:swap}
 @font-face{font-family:Jet;src:url('/fonts/9a321a2c78eff0b5-s.p.1bkzbscqrt8rl.woff2');font-display:swap}
-:root{--bg:#0c0a21;--night:#2c2560;--gold:#f3cd87;--cream:#fff6e7;--dim:#c5c0dc;color-scheme:dark}
+:root{--bg:#0c0a21;--sidebar:#09071a;--surface:#191637;--night:#2c2560;--gold:#f3cd87;--gold-soft:#f8d89b;--cream:#fff6e7;--dim:#c5c0dc;--lilac:#b8a7d9;--mint:#9fd1bc;--coral:#e07a68;color-scheme:dark}
 @theme inline{--font-sans:DM,Noto,system-ui,sans-serif;--font-serif:Instrument,Georgia,serif;--font-mono:Jet,monospace}
 html{background:var(--bg)}
 body{background:radial-gradient(ellipse at 80% 0%,#2c2560,transparent 75%) fixed,var(--bg);color:var(--cream);overflow-wrap:anywhere}

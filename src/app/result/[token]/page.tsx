@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/AppShell";
+import { UserShell } from "@/components/UserShell";
 import { ResultExperience } from "@/components/ResultExperience";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +10,8 @@ export default async function ResultPage({
 }) {
   const { token } = await params;
   return (
-    <AppShell wide>
+    <UserShell wide>
       <ResultExperience token={token} />
-    </AppShell>
+    </UserShell>
   );
 }

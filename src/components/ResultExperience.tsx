@@ -14,10 +14,12 @@ import {
   PhoneCall,
   ShoppingBag,
   Send,
-  ExternalLink,
   RefreshCw,
   ArrowRight,
   Clock,
+  FlaskConical,
+  Moon,
+  PauseCircle,
 } from "lucide-react";
 import {
   ARCHETYPES,
@@ -27,7 +29,6 @@ import {
   type ProductId,
 } from "@/lib/domain/catalog";
 import { getNight2ReminderTime } from "@/lib/domain/rules";
-import { ActorBadge, FlagPill, RouteBadge } from "./Badge";
 import { formatShortDate } from "@/lib/utils";
 
 interface LeadDetailPayload {
@@ -78,7 +79,14 @@ interface LeadDetailPayload {
     followUpQuestion?: string | null;
     createdAt: string;
   };
-  audit?: Array<{id:string;action:string;actor:string;promptVersion:string;inputSummary:string;outputJson:unknown}>;
+  audit?: Array<{
+    id: string;
+    action: string;
+    actor: string;
+    promptVersion: string;
+    inputSummary: string;
+    outputJson: unknown;
+  }>;
   messages: Array<{
     id: string;
     channel: string;
@@ -120,10 +128,10 @@ interface LeadDetailPayload {
 }
 
 const STAGES = [
-  { key: "launch_day", label: "Launch day", day: 1, hint: "Double-opt-in invite" },
-  { key: "night_2", label: "Night 2", day: 2, hint: "45 min before bedtime" },
-  { key: "week_1", label: "Week 1", day: 7, hint: "One-tap check-in" },
-  { key: "reorder", label: "Reorder time", day: 26, hint: "Checks stock first" },
+  { key: "launch_day", label: "Night 1 · Welcome", day: 1, hint: "Launch note preview" },
+  { key: "night_2", label: "Night 2 check-in", day: 2, hint: "45m before bedtime" },
+  { key: "week_1", label: "Week 1 reflection", day: 7, hint: "One-tap note" },
+  { key: "reorder", label: "Reorder check", day: 26, hint: "Checks stock first" },
 ] as const;
 
 const QUICK_REPLIES = [
@@ -166,7 +174,8 @@ export function ResultExperience({ token }: { token: string }) {
 
   useEffect(() => {
     load();
-    const id=setInterval(load,4000);return ()=>clearInterval(id);
+    const id = setInterval(load, 4000);
+    return () => clearInterval(id);
   }, [load]);
 
   function flash(msg: string) {
@@ -185,10 +194,10 @@ export function ResultExperience({ token }: { token: string }) {
     const json = await res.json();
     setBusyAction(null);
     if (res.ok) {
-      flash(json.summary || `Jumped to ${stage.replaceAll("_", " ")}.`);
+      flash(json.summary || `Moved preview to ${stage.replaceAll("_", " ")}.`);
       await load();
     } else {
-      flash(json.error || "Could not fast-forward.");
+      flash(json.error || "Could not jump ahead.");
     }
   }
 
@@ -206,7 +215,7 @@ export function ResultExperience({ token }: { token: string }) {
     setBusyAction(null);
     if (res.ok) {
       setReplyText("");
-      flash(json.summary || "Reply logged, tagged, and sent to Replies inbox.");
+      flash("Thanks — we saved your reply locally.");
       await load();
     } else {
       flash(json.error || "Could not save reply.");
@@ -223,7 +232,11 @@ export function ResultExperience({ token }: { token: string }) {
     });
     setBusyAction(null);
     if (res.ok) {
-      flash(!data.lead.becameBuyer ? "Marked as buyer (demo) — now feeds Loop 2 thresholds!" : "Buyer flag removed.");
+      flash(
+        !data.lead.becameBuyer
+          ? "Marked as first-order buyer (demo only)."
+          : "Demo buyer mark removed."
+      );
       await load();
     }
   }
@@ -241,61 +254,102 @@ export function ResultExperience({ token }: { token: string }) {
 
   if (loading) {
     return (
-      <div className="py-24 text-center space-y-3">
+      <div className="py-24 text-center space-y-3" role="status" aria-live="polite">
         <div className="mx-auto h-8 w-8 rounded-full border-2 border-[#F3CD87] border-t-transparent animate-spin" />
-        <p className="text-sm text-[#CBC6DE]">Reading your note &amp; preparing your card…</p>
+        <p className="text-sm text-[#CBC6DE]">
+          We are still reading your note &amp; preparing your card…
+        </p>
       </div>
     );
   }
+
   if (error || !data) {
     return (
-      <div className="card-night rounded-3xl p-10 text-center space-y-4">
-        <h1 className="font-serif text-3xl text-[#FFF6E7]">{error ?? "Not found"}</h1>
-        <Link href="/" className="inline-flex items-center gap-2 rounded-full bg-[#F3CD87] px-5 py-2.5 text-sm font-semibold text-[#0C0A21]">
+      <div className="card-night rounded-3xl p-10 text-center max-w-lg mx-auto space-y-4">
+        <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#F8D89B]">
+          Result not found
+        </div>
+        <h1 className="font-serif text-3xl sm:text-4xl text-[#FFF6E7]">
+          {error ?? "We could not find this sleep check result."}
+        </h1>
+        <p className="text-sm text-[#CBC6DE]">
+          Start a fresh check whenever you&apos;re ready — it takes about a minute.
+        </p>
+        <Link
+          href="/"
+          className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#F3CD87] px-6 py-2.5 text-sm font-semibold text-[#1B1530] hover:bg-[#ffe1a6] transition"
+        >
           Take the sleep check <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
     );
   }
 
-  const { lead, messages, replies, events } = data;
+  const { lead, messages, replies } = data;
   const arch = ARCHETYPES[lead.archetype] ?? ARCHETYPES.overthinker;
   const prod = PRODUCTS[lead.bestFirstProduct] ?? PRODUCTS["chocolate-fudge"];
   const isDistress = lead.route === "distress_helpline" || lead.flags.includes("self_harm_distress");
   const isSafety = lead.route === "safety_care" || isDistress;
   const refUrl = `${data.origin}/?ref=${lead.referralCode}`;
   const night2Time = getNight2ReminderTime(lead.bedtime);
-  const waMsg = !lead.marketingPaused && lead.whatsappOptIn ? messages.find((m) => m.whatsappUrl && m.deliveryStatus==="preview_only"):undefined;
-  const resultEmail = messages.find((m) => ["result_email","safety_care","distress_helpline"].includes(m.kind));
+  const waMsg =
+    !lead.marketingPaused && lead.whatsappOptIn
+      ? messages.find((m) => m.whatsappUrl && m.deliveryStatus === "preview_only")
+      : undefined;
+  const resultEmail = messages.find((m) =>
+    ["result_email", "safety_care", "distress_helpline"].includes(m.kind)
+  );
   const isStockOut = data.stockState[lead.bestFirstProduct] === false || lead.orderOutOfStock;
+  const firstName = lead.name.split(" ")[0];
 
   return (
     <div className="space-y-8">
       {toast && (
-        <div role="status" className="fixed bottom-5 right-5 left-5 ml-auto z-50 max-w-sm rounded-2xl border border-[#F3CD87]/45 bg-[#1F1814] px-4 py-3 text-sm text-[#FFF6E7] shadow-2xl">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 left-5 ml-auto z-50 max-w-sm rounded-2xl border border-[#F3CD87]/45 bg-[#1F1A36] px-4 py-3 text-sm text-[#FFF6E7] shadow-2xl"
+        >
           {toast}
         </div>
       )}
 
-      {/* Distress / Helpline banner (zero product push!) */}
+      {/* Pending read banner — plain words, zero internal jargon */}
+      {lead.aiPending && (
+        <div className="rounded-2xl border border-[#B8A7D9]/40 bg-[#B8A7D9]/12 px-4 py-3 flex items-center gap-3 text-sm text-[#D2C6EA]">
+          <Clock className="h-4 w-4 shrink-0" />
+          <span>
+            We are still reading your note. Your personal card is ready below while we finish — nothing else is asked twice.
+          </span>
+        </div>
+      )}
+
+      {/* Distress / Helpline calm hold (zero product push!) */}
       {isDistress && (
-        <div className="rounded-3xl border border-[#E07A68]/50 bg-[#E07A68]/12 p-6 space-y-4">
-          <div className="flex items-start gap-3">
-            <PhoneCall className="h-5 w-5 text-[#F2A799] shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h2 className="font-serif text-2xl text-[#FFF6E7]">
-                We care about you — support is here right now
+        <div className="rounded-3xl border border-[#E07A68]/60 bg-[#201418] p-6 sm:p-7 space-y-4">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#E07A68]/50 bg-[#E07A68]/18 text-[#F2A799]">
+              <PhoneCall className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-serif text-3xl text-[#FFF6E7]">
+                Support is here right now
               </h2>
               <p className="text-sm text-[#F2CFC8] leading-relaxed">
-                All marketing has stopped. This demo flags your note locally and cannot call anyone. You deserve support. If you are in immediate danger, contact local emergency services now or reach out to someone nearby.
+                All updates have stopped. This local demo cannot call anyone. You deserve support — if you are in immediate danger, contact local emergency services or reach out to someone nearby.
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {INDIA_HELPLINES.map((h) => (
-              <div key={h.number} className="rounded-2xl border border-[#E07A68]/30 bg-[#1A1210] p-3.5">
+              <div key={h.number} className="rounded-2xl border border-[#E07A68]/35 bg-[#0F0D27] p-4">
                 <div className="text-xs text-[#F2CFC8]">{h.name}</div>
-                <div className="font-mono text-lg font-semibold text-[#FFF6E7] mt-1"><a href="tel:+9114416?oai_link_source=model_response_hotline">{h.number}</a></div>
+                <a
+                  href={`tel:+91${h.number}`}
+                  className="font-mono text-2xl font-semibold text-[#FFF6E7] mt-1 inline-block hover:underline"
+                >
+                  {h.number}
+                </a>
                 {h.alt && <div className="font-mono text-xs text-[#CBC6DE]">{h.alt}</div>}
               </div>
             ))}
@@ -305,463 +359,179 @@ export function ResultExperience({ token }: { token: string }) {
 
       {/* Safety care banner (no product push!) */}
       {!isDistress && isSafety && (
-        <div className="rounded-3xl border border-[#E07A68]/40 bg-[#E07A68]/10 p-5 flex items-start gap-3">
+        <div className="rounded-3xl border border-[#E07A68]/45 bg-[#201418]/90 p-5 sm:p-6 flex items-start gap-3.5">
           <ShieldAlert className="h-5 w-5 text-[#F2A799] shrink-0 mt-0.5" />
           <div className="space-y-1.5">
-            <h2 className="font-serif text-xl text-[#FFF6E7]">Holding off on any product push</h2>
+            <h2 className="font-serif text-2xl text-[#FFF6E7]">Holding off on any product suggestions</h2>
             <p className="text-sm text-[#E5CBC5] leading-relaxed">
-              Soo Rich is evening confectionery, not medicine, and cannot diagnose or treat any condition. Please check with your doctor before trying new food products alongside health conditions, allergies, pregnancy, or medicines. Your note is flagged for local review.
+              Soo Rich is evening confectionery, not medicine, and cannot diagnose or treat any condition. Please check with your doctor before trying new food products alongside health conditions, allergies, pregnancy, or medicines.
             </p>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {lead.flags.map((f) => (
-                <FlagPill key={f} flag={f} />
-              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Calm paused-after-problem-reply state */}
+      {!isSafety && lead.marketingPaused && (
+        <div className="rounded-2xl border border-[#E07A68]/45 bg-[#E07A68]/12 px-5 py-4 flex items-start gap-3">
+          <PauseCircle className="h-5 w-5 text-[#F2A799] shrink-0 mt-0.5" />
+          <div className="space-y-0.5 text-sm">
+            <div className="font-semibold text-[#FFF6E7]">
+              {lead.unsubscribedAt ? "All updates stopped" : "Updates are paused"}
             </div>
+            <p className="text-[#E5CBC5] text-xs leading-relaxed">
+              {lead.unsubscribedAt
+                ? "No further reminders will be prepared unless you choose to start again."
+                : "No automated reminders are scheduled while our team reads your note."}
+            </p>
           </div>
         </div>
       )}
 
       {lead.deletedAt && (
         <div className="rounded-2xl border border-[#9FD1BC]/35 bg-[#9FD1BC]/10 px-4 py-3 text-sm text-[#BCE5D4]">
-          This profile was redacted on {formatShortDate(lead.deletedAt)} per your DPDP data-deletion request.
+          This profile was removed on {formatShortDate(lead.deletedAt)}.
         </div>
       )}
 
-      {/* Top Grid: Result Summary + Auto-Generated Shareable Card */}
+      {/* Top Grid: Personal Result Card + Shareable PNG */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 card-night rounded-3xl p-6 sm:p-8 space-y-5">
           <div className="flex flex-wrap items-center gap-2">
-            <RouteBadge route={lead.route} short={false} />
-            <ActorBadge actor={lead.aiMode === "live_llm" ? "ai" : "rule"} label={lead.aiMode === "live_llm" ? `Live AI · ${lead.promptVersion}` : `Rule fallback · ${lead.promptVersion}`} />
-            {lead.mergedCount > 0 && (
-              <span className="rounded-full border border-[#F3CD87]/30 bg-[#F3CD87]/12 px-2.5 py-0.5 text-[11px] text-[#F8D89B]">
-                Merged {lead.mergedCount} repeat signup{lead.mergedCount > 1 ? "s" : ""}
+            {lead.doubleOptInConfirmed ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#9FD1BC]/45 bg-[#9FD1BC]/14 px-3 py-1 text-xs font-medium text-[#BCE5D4]">
+                <Check className="h-3.5 w-3.5" /> Updates confirmed
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-[#F3CD87]/40 bg-[#F3CD87]/14 px-3 py-1 text-xs font-medium text-[#F8D89B]">
+                Keep your result · confirm email updates below
               </span>
             )}
-            {lead.aiPending && (
-              <span className="rounded-full border border-[#E07A68]/35 bg-[#E07A68]/12 px-2.5 py-0.5 text-[11px] text-[#F2A799]">
-                AI pending retry
-              </span>
-            )}
+            <span className="inline-flex items-center rounded-full border border-[#F4E8D6]/14 bg-[#FFF6E7]/6 px-3 py-1 text-[11px] text-[#CBC6DE]">
+              Saved on this device (local preview)
+            </span>
           </div>
 
           <div>
-            <div className="text-xs uppercase tracking-[0.18em] text-[#F3CD87]">
-              {arch.badgeSymbol} Hi {lead.name.split(" ")[0]}, your sleep check result
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#F3CD87]">
+              {arch.badgeSymbol} Hi {firstName}, your sleep check result
             </div>
-            <h1 className="font-serif text-4xl sm:text-5xl text-[#FFF6E7] mt-1 leading-[1.08]">
+            <h1 className="font-serif text-4xl sm:text-[54px] text-[#FFF6E7] mt-1 leading-[1.06]">
               {arch.name}
             </h1>
-            <p className="font-serif italic text-xl text-[#DDD9EE] mt-1">&ldquo;{arch.tagline}&rdquo;</p>
+            <p className="font-serif italic text-xl sm:text-2xl text-[#DDD9EE] mt-1">
+              &ldquo;{arch.tagline}&rdquo;
+            </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#0F0D27] p-4">
               <div className="text-[11px] text-[#BBB6D4]">Sleep score</div>
-              <div className="font-mono text-2xl font-semibold text-[#FFF6E7] mt-0.5">{lead.sleepScore}</div>
-              <div className="text-[10px] text-[#B4AECA]">via rules</div>
+              <div className="font-mono text-2xl sm:text-3xl font-semibold text-[#FFF6E7] mt-0.5">
+                {lead.sleepScore} <span className="text-sm font-normal text-[#BBB6D4]">/ 100</span>
+              </div>
+              <div className="text-[11px] text-[#A7A1C0] mt-0.5">From your five answers</div>
             </div>
-            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-3.5">
-              <div className="text-[11px] text-[#BBB6D4]">Intent read</div>
-              <div className="font-mono text-2xl font-semibold text-[#F8D89B] mt-0.5">{lead.intentScore}</div>
-              <div className="text-[10px] text-[#B4AECA]">conf {(lead.confidence * 100).toFixed(0)}%</div>
-            </div>
-            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-3.5">
-              <div className="text-[11px] text-[#BBB6D4]">Place in line</div>
-              <div className="font-mono text-2xl font-semibold text-[#BCE5D4] mt-0.5">#{lead.waitlistPosition}</div>
-              <div className="text-[10px] text-[#B4AECA]">{lead.referralCount} friend{lead.referralCount === 1 ? "" : "s"} joined</div>
+            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#0F0D27] p-4">
+              <div className="text-[11px] text-[#BBB6D4]">Saved status</div>
+              <div className="font-mono text-lg sm:text-xl font-semibold text-[#BCE5D4] mt-1.5">
+                {lead.doubleOptInConfirmed ? "Confirmed" : "Ready locally"}
+              </div>
+              <div className="text-[11px] text-[#A7A1C0] mt-0.5">No queue slot promised</div>
             </div>
           </div>
 
-          {/* Quoted reasons */}
-          <div className="space-y-2 rounded-2xl border border-[#B8A7D9]/25 bg-[#B8A7D9]/7 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#D2C6EA]">What we read from your own words</span>
-              <span className="text-[11px] font-mono text-[#BBB6D4]">{lead.language.toUpperCase()}</span>
+          {/* Own words carried forward */}
+          <div className="space-y-2.5 rounded-2xl border border-[#B8A7D9]/30 bg-[#B8A7D9]/10 p-4 sm:p-5">
+            <div className="text-xs font-semibold text-[#D2C6EA]">
+              We never asked about the same concern twice
             </div>
-            <ul className="space-y-1.5 text-sm text-[#EDE3D6]">
-              {lead.reasons.map((r, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="text-[#F3CD87]">•</span>
-                  <span>{r}</span>
-                </li>
-              ))}
-            </ul>
+            {lead.openAnswer ? (
+              <blockquote className="text-sm text-[#EDE3D6] leading-relaxed">
+                &ldquo;{lead.openAnswer}&rdquo;
+              </blockquote>
+            ) : (
+              <p className="text-sm text-[#EDE3D6]">
+                Concern carried from your check: {lead.primaryConcern}.
+              </p>
+            )}
             {lead.followUpQuestion && (
-              <div className="mt-2 rounded-xl border border-[#F3CD87]/30 bg-[#191637] p-3 text-xs text-[#F8D89B]">
-                Follow-up question: {lead.followUpQuestion}
+              <div className="rounded-xl border border-[#F3CD87]/30 bg-[#171432] p-3 text-xs text-[#F8D89B]">
+                Optional follow-up: {lead.followUpQuestion}
               </div>
             )}
           </div>
 
-          {/* Best first product (hidden when safety hold / distress!) */}
-          {!isSafety && !lead.marketingPaused && lead.route!=="city_waitlist" ? (
-            <div className="rounded-2xl border border-[#F4E8D6]/12 bg-[#12102C] p-4 flex items-start gap-4">
+          {/* Product ritual idea (hidden on safety hold / pause / city waitlist!) */}
+          {!isSafety && !lead.marketingPaused && lead.route !== "city_waitlist" ? (
+            <div className="rounded-2xl border border-[#F4E8D6]/12 bg-[#0F0D27] p-4 flex items-start gap-4">
               <span
-                className="h-11 w-11 rounded-2xl shrink-0 border border-[#F4E8D6]/20"
+                className="h-12 w-12 rounded-xl shrink-0 border border-[#F4E8D6]/20"
                 style={{ background: prod.swatchHex }}
               />
-              <div className="space-y-1">
-                <div className="text-[11px] uppercase tracking-[0.14em] text-[#9FD1BC]">
-                  Best first ritual match
+              <div className="space-y-0.5">
+                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#9FD1BC]">
+                  An evening ritual idea · not medicine
                 </div>
                 <div className="font-serif text-2xl text-[#FFF6E7]">{prod.name}</div>
                 <p className="text-sm text-[#DDD9EE]">&ldquo;{prod.ritualLine}&rdquo;</p>
-                <p className="text-xs text-[#B6B1CE]">{lead.bestProductReason}</p>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-4 text-xs text-[#CBC6DE]">
+            <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#0F0D27] p-4 text-xs text-[#CBC6DE]">
               Product suggestions are on hold.
             </div>
           )}
 
-          {/* Action links */}
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-full bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#0C0A21] hover:bg-[#E2B588] transition"
-            >
-              Watch yourself on Founder Dashboard <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleMarkBuyer}
-              disabled={busyAction === "buyer"}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium transition cursor-pointer ${
-                lead.becameBuyer
-                  ? "border-[#9FD1BC]/50 bg-[#9FD1BC]/18 text-[#BCE5D4]"
-                  : "border-[#F4E8D6]/18 text-[#DDD9EE] hover:border-[#F3CD87]/50"
+          {/* Unconfirmed vs Confirmed explainer */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div
+              className={`rounded-2xl border p-3.5 space-y-1 ${
+                !lead.doubleOptInConfirmed
+                  ? "border-[#F3CD87]/45 bg-[#F3CD87]/10"
+                  : "border-[#F4E8D6]/10 bg-[#0F0D27]/60 opacity-70"
               }`}
             >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              {lead.becameBuyer ? "Marked buyer (demo)" : "Mark as buyer (demo · Loop 2)"}
-            </button>
-          </div>
-        </div>
-
-        {/* Shareable Archetype Card (Auto-generated PNG) */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="card-night rounded-3xl p-4 space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-medium text-[#DDD9EE]">Your shareable archetype card</span>
-              <span className="text-[11px] font-mono text-[#B6B1CE]">PNG · auto-generated</span>
+              <div className="font-semibold text-[#F8D89B]">Keep your result</div>
+              <p className="text-[#DDD9EE] leading-relaxed">
+                Open your local welcome email and confirm updates when you&apos;d like to hear from us.
+              </p>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`/api/card/${encodeURIComponent(lead.publicToken)}`}
-              alt={arch.name+" card"}
-              className="w-full rounded-2xl border border-[#F4E8D6]/12 bg-[#12102C]"
-            />
-            <div className="flex gap-2">
-              <a
-                href={`/api/card/${encodeURIComponent(lead.publicToken)}`}
-                download={`soorich-${lead.archetype}.png`}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-full border border-[#F4E8D6]/18 px-4 py-2 text-xs font-medium text-[#FFF6E7] hover:border-[#F3CD87]/50 transition"
-              >
-                <Download className="h-3.5 w-3.5" /> Story PNG
-              </a>
-              <a className="text-xs self-center text-[#F3CD87]" href={"/api/card/"+lead.publicToken+"?wide=1"} download="sleep-preview.png">Wide PNG</a>
-              <button type="button" onClick={() => {
-                  navigator.clipboard?.writeText(refUrl);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#FFF6E7]/10 px-4 py-2 text-xs font-medium text-[#FFF6E7] hover:bg-[#FFF6E7]/16 transition cursor-pointer"
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-[#9FD1BC]" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Copied link" : "Copy referral"}
-              </button>
-            </div>
-          </div>
-
-          {/* Referral Box */}
-          <div className="card-night rounded-2xl p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#F8D89B]">Move up the waitlist</span>
-              <span className="font-mono text-xs text-[#BCE5D4]">Position #{lead.waitlistPosition}</span>
-            </div>
-            <p className="text-xs text-[#BBB6D4]">
-              Every friend who completes the check via your link jumps you up 5 spots.
-            </p>
-            <div className="rounded-xl border border-[#F4E8D6]/12 bg-[#0F0D27] px-3 py-2 font-mono text-xs text-[#DDD9EE] truncate">
-              {refUrl}
-            </div>
-          </div>
-
-          {/* Email + WhatsApp Delivery Cards */}
-          <div className="card-night rounded-2xl p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#FFF6E7]">
-              <Mail className="h-4 w-4 text-[#F3CD87]" />
-              Result email &amp; consent
-            </div>
-            {resultEmail ? (
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between text-[#CBC6DE]">
-                  <span>{resultEmail.subject}</span>
-                  <span className="font-mono text-[10px] rounded-full border border-[#F4E8D6]/15 px-2 py-0.5 text-[#BCE5D4]">
-                    {resultEmail.deliveryStatus}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#B6B1CE]">{resultEmail.deliveryNote}</p>
-                <button
-                  type="button"
-                  onClick={()=>{if(!showEmailPreview)void fetch("/api/open/"+resultEmail.id,{method:"POST"});setShowEmailPreview(showEmailPreview ? null : resultEmail.id)}}
-                  className="text-[#F3CD87] hover:underline underline-offset-4 cursor-pointer"
-                >
-                  {showEmailPreview ? "Close local inbox" : "Open local inbox →"}
-                </button>
-                {showEmailPreview && (
-                  <iframe title="Local welcome email" src={"/api/inbox/"+resultEmail.id} className="w-full rounded-xl border border-white/10" height={510}/>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-[#B6B1CE]">No email sent yet.</p>
-            )}
-
-            <div className="flex flex-wrap gap-2 pt-2 border-t border-[#F4E8D6]/8 text-xs">
-              {lead.emailConsent && !lead.marketingPaused && !lead.doubleOptInConfirmed && !lead.unsubscribedAt && (
-                <Link
-                  prefetch={false} href={`/confirm/${lead.publicToken}`}
-                  className="rounded-full border border-[#9FD1BC]/35 bg-[#9FD1BC]/10 px-3 py-1 text-[#BCE5D4] hover:bg-[#9FD1BC]/20"
-                >
-                  Confirm double opt-in
-                </Link>
-              )}
-              {lead.doubleOptInConfirmed && (
-                <span className="rounded-full border border-[#9FD1BC]/30 bg-[#9FD1BC]/10 px-3 py-1 text-[#BCE5D4]">
-                  Double opt-in confirmed ✓
-                </span>
-              )}
-              <Link
-                prefetch={false} href={`/unsubscribe/${lead.publicToken}`}
-                className="rounded-full border border-[#F4E8D6]/14 px-3 py-1 text-[#CBC6DE] hover:text-[#F2A799]"
-              >
-                {lead.unsubscribedAt ? "Unsubscribed" : "Unsubscribe link"}
-              </Link>
-            </div>
-
-            {waMsg?.whatsappUrl && (
-              <div className="pt-2 border-t border-[#F4E8D6]/8 space-y-1.5">
-                <a
-                  href={waMsg.whatsappUrl} download="ritual-note.txt"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/14 px-4 py-2 text-xs font-medium text-[#BCE5D4] hover:bg-[#9FD1BC]/22 transition"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" /> Save WhatsApp preview
-                </a>
-                <p className="text-[10px] text-[#B4AECA]">
-                  Mode: {waMsg.whatsappMode ?? "approved_template_only"} · Local preview only.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* HERO FEATURE: Fast-Forward Time Simulator */}
-      <section className="card-night rounded-3xl p-6 sm:p-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs text-[#F3CD87] font-medium">
-              <FastForward className="h-4 w-4" />
-              Simulation · confirm updates, mark a buyer and approve each draft
-            </div>
-            <h2 className="font-serif text-3xl text-[#FFF6E7]">Fast-forward time</h2>
-            <p className="text-xs text-[#BBB6D4]">
-              Usual bedtime: <span className="font-mono text-[#FFF6E7]">{lead.bedtime} IST</span> · Night 2 is planned for{" "}
-              <span className="font-mono text-[#BCE5D4]">{night2Time}</span> (45 min before, never after) · Clock:{" "}
-              <span className="font-mono text-[#F8D89B]">Day {lead.simulatedDay}</span> · Servings left:{" "}
-              <span className="font-mono text-[#FFF6E7]">{lead.servingsRemaining}</span>
-            </p>
-          </div>
-          {isStockOut && !lead.marketingPaused && (
-            <span className="rounded-full border border-[#E07A68]/40 bg-[#E07A68]/14 px-3 py-1 text-xs text-[#F2A799]">
-              {prod.name} marked out of stock
-            </span>
-          )}
-        </div>
-
-        {lead.marketingPaused ? <p className="text-sm">Reminders paused · {lead.pauseReason}</p> :
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {STAGES.map((s) => {
-            const day=s.key==="reorder"?prod.servings-4:s.day;
-            const passed=lead.simulatedDay>=day;
-            const active = lead.journeyStage === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                disabled={passed || busyAction !== null || Boolean(lead.deletedAt)}
-                onClick={()=>handleFastForward(s.key, s.key === "reorder" && isStockOut)}
-                className={`text-left rounded-2xl border p-4 transition cursor-pointer disabled:opacity-50 ${
-                  active
-                    ? "border-[#F3CD87] bg-[#F3CD87]/16"
-                    : passed
-                      ? "border-[#9FD1BC]/35 bg-[#9FD1BC]/8"
-                      : "border-[#F4E8D6]/12 bg-[#12102C] hover:border-[#F3CD87]/50"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-[#BBB6D4]">Day {day}</span>
-                  {busyAction === s.key ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#F3CD87]" />
-                  ) : passed ? (
-                    <Check className="h-3.5 w-3.5 text-[#9FD1BC]" />
-                  ) : (
-                    <Clock className="h-3.5 w-3.5 text-[#B4AECA]" />
-                  )}
-                </div>
-                <div className="font-medium text-sm text-[#FFF6E7] mt-1">{s.label}</div>
-                <div className="text-[11px] text-[#BBB6D4] mt-0.5">{s.hint}</div>
-              </button>
-            );
-          })}
-        </div>}
-        {lead.becameBuyer && lead.simulatedDay>=2 && !lead.marketingPaused && <div className="flex flex-wrap items-center gap-3 text-sm"><span>Did you use it on Night 2?</span>{["I used it on Night 2","I skipped Night 2"].map((t,i)=><button key={t} disabled={!!busyAction} className="rounded-full bg-white/10 px-5 py-3" onClick={()=>handleSendReply(t)}>{i?"Skipped it":"Yes"}</button>)}</div>}
-        {/* Simulated reply box feeding Replies inbox + STOP + Complaint pause */}
-        <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#FFF6E7]">
-              Reply as {lead.name.split(" ")[0]} (tagged by local AI or rules)
-            </span>
-            <ActorBadge actor="ai" label="Touchpoint tagger" />
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_REPLIES.map((qr) => (
-              <button
-                key={qr}
-                type="button"
-                onClick={() => handleSendReply(qr)}
-                disabled={busyAction !== null || Boolean(lead.deletedAt)}
-                className="rounded-full border border-[#F4E8D6]/12 bg-[#FFF6E7]/5 px-2.5 py-1 text-[11px] text-[#D2CDE4] hover:border-[#F3CD87]/45 hover:text-[#FFF6E7] transition cursor-pointer"
-              >
-                &ldquo;{qr.slice(0, 34)}{qr.length > 34 ? "…" : ""}&rdquo;
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <input
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              placeholder='Type any reply — e.g. "Taste was great!" or "band karo"'
-              className="flex-1 rounded-xl border border-[#F4E8D6]/14 bg-[#0C0A21] px-3.5 py-2 text-sm text-[#FFF6E7] placeholder:text-[#A59EBE] focus:outline-none focus:border-[#F3CD87]/70"
-            />
-            <button
-              type="button"
-              onClick={() => handleSendReply()}
-              disabled={busyAction !== null || !replyText.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#0C0A21] hover:bg-[#E2B588] disabled:opacity-50 cursor-pointer"
+            <div
+              className={`rounded-2xl border p-3.5 space-y-1 ${
+                lead.doubleOptInConfirmed
+                  ? "border-[#9FD1BC]/50 bg-[#9FD1BC]/12"
+                  : "border-[#F4E8D6]/10 bg-[#0F0D27]/60 opacity-75"
+              }`}
             >
-              <Send className="h-3.5 w-3.5" /> Send reply
-            </button>
-          </div>
-
-          {replies.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[#F4E8D6]/8">
-              {replies.map((r) => (
-                <div key={r.id} className="rounded-xl border border-[#F4E8D6]/8 bg-[#171432] p-3 text-xs space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-[#FFF6E7]">&ldquo;{r.text}&rdquo;</span>
-                    <span className="rounded-full bg-[#B8A7D9]/16 text-[#D2C6EA] px-2 py-0.5 text-[10px]">{r.touchpoint}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] ${r.sentiment === "positive" ? "bg-[#9FD1BC]/16 text-[#BCE5D4]" : r.sentiment === "negative" ? "bg-[#E07A68]/16 text-[#F2A799]" : "bg-[#FFF6E7]/10 text-[#C9BAA9]"}`}>{r.sentiment}</span>
-                    <span className="font-mono text-[10px] text-[#BBB6D4]">reorder {r.reorderLikelihood}%</span>
-                  </div>
-                  <div className="text-[#BBB6D4]">Draft reply: {r.draftReply}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <details className="card-night p-5 rounded-2xl text-sm">
-        <summary className="cursor-pointer">Decision log · {data.audit?.length??0} records</summary>
-        {data.audit?.map(a=><details key={a.id} className="my-4">
-          <summary className="cursor-pointer text-[#F3CD87]">{a.action.replaceAll("_"," ")} · {a.actor} · {a.promptVersion}</summary>
-          <p className="my-3">{a.inputSummary}</p>
-          <pre className="whitespace-pre-wrap break-all text-xs text-[#CBC6DE]">{JSON.stringify(a.outputJson,null,2)}</pre>
-        </details>)}
-      </details>
-      {/* Your Journey Timeline + Messages */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 card-night rounded-3xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-2xl text-[#FFF6E7]">Your journey timeline</h2>
-            <span className="text-xs text-[#BBB6D4]">{events.length} logged steps</span>
-          </div>
-          <div className="space-y-3 border-l border-[#F4E8D6]/14 pl-4 ml-1.5">
-            {events.map((ev) => (
-              <div key={ev.id} className="relative space-y-1">
-                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-[#F3CD87] ring-4 ring-[#191637]" />
-                <div className="flex flex-wrap items-center gap-2">
-                  <ActorBadge actor={ev.actor as "ai" | "rule" | "human" | "system" | "lead"} />
-                  {ev.promptVersion && (
-                    <span className="font-mono text-[10px] text-[#BBB6D4]">{ev.promptVersion}</span>
-                  )}
-                  <span className="text-[11px] text-[#B4AECA]">{formatShortDate(ev.createdAt)}</span>
-                </div>
-                <p className="text-sm text-[#EDE3D6] leading-relaxed">{ev.summary}</p>
+              <div className="font-semibold text-[#BCE5D4]">
+                Confirmed {lead.doubleOptInConfirmed ? "✓" : ""}
               </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="lg:col-span-5 space-y-4">
-          <div className="card-night rounded-3xl p-6 space-y-3">
-            <h2 className="font-serif text-2xl text-[#FFF6E7]">Messages ({messages.length})</h2>
-            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
-              {messages.map((m) => (
-                <div key={m.id} className="rounded-2xl border border-[#F4E8D6]/10 bg-[#12102C] p-3.5 space-y-1.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#FFF6E7] uppercase tracking-wider text-[10px]">
-                      {m.channel} · {m.kind.replaceAll("_", " ")}
-                    </span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] ${m.claimCheckPassed ? "bg-[#9FD1BC]/15 text-[#BCE5D4]" : "bg-[#E07A68]/15 text-[#F2A799]"}`}>
-                      {m.claimCheckPassed ? "Claims OK" : "Blocked claim"}
-                    </span>
-                  </div>
-                  {m.deliveryStatus==="preview_only" && <a href={"/api/inbox/"+m.id} className="underline text-[#F3CD87]">Open local email</a>}
-                  {m.subject && <div className="font-medium text-[#F8D89B]">{m.subject}</div>}
-                  <p className="text-[#D2CDE4] leading-relaxed whitespace-pre-wrap">{m.body}</p>
-                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] text-[#B6B1CE]">
-                    <span>Approval: {m.approvalStatus.replaceAll("_", " ")}</span>
-                    <span>·</span>
-                    <span>Delivery: {m.deliveryStatus.replaceAll("_", " ")}</span>
-                    {m.scheduledFor && (
-                      <>
-                        <span>·</span>
-                        <span className="font-mono text-[#BCE5D4]">{m.scheduledFor}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
+              <p className="text-[#DDD9EE] leading-relaxed">
+                You&apos;re confirmed for quiet launch notes and ritual updates you asked for.
+              </p>
             </div>
           </div>
 
-          {/* Delete My Data (India DPDP Act spirit) */}
-          <div className="rounded-2xl border border-[#F4E8D6]/10 bg-[#150F0C] p-4 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-medium text-[#FFF6E7]">Privacy (India DPDP Act spirit)</div>
-              <div className="text-[11px] text-[#B6B1CE]">Erase your name, email, phone &amp; notes anytime.</div>
-            </div>
+          {/* Privacy / DPDP Delete My Data */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-[#F4E8D6]/10">
+            <p className="text-xs text-[#B6B1CE]">
+              Erase your name, email, phone &amp; notes anytime. Unsubscribe in one tap.
+            </p>
             {!confirmDelete ? (
               <button
                 type="button"
                 disabled={Boolean(lead.deletedAt)}
                 onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E07A68]/35 px-3 py-1.5 text-xs text-[#F2A799] hover:bg-[#E07A68]/14 disabled:opacity-40 cursor-pointer shrink-0"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-[#E07A68]/40 px-4 py-1.5 text-xs text-[#F2A799] hover:bg-[#E07A68]/14 disabled:opacity-40 cursor-pointer shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" /> Delete my data
               </button>
             ) : (
-              <div className="flex gap-1.5 shrink-0">
+              <div className="flex gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="rounded-full border border-[#F4E8D6]/18 px-3 py-1 text-xs text-[#CBC6DE] cursor-pointer"
+                  className="min-h-[40px] rounded-full border border-[#F4E8D6]/18 px-3.5 py-1 text-xs text-[#CBC6DE] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -769,15 +539,395 @@ export function ResultExperience({ token }: { token: string }) {
                   type="button"
                   disabled={busyAction === "delete"}
                   onClick={handleDeleteData}
-                  className="rounded-full bg-[#E07A68] px-3 py-1 text-xs font-semibold text-[#0C0A21] cursor-pointer"
+                  className="min-h-[40px] rounded-full bg-[#E07A68] px-4 py-1 text-xs font-semibold text-[#1B1530] cursor-pointer"
                 >
                   Confirm delete
                 </button>
               </div>
             )}
           </div>
-        </section>
+        </div>
+
+        {/* Right column: Share Card + Local Inbox Welcome */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="card-night rounded-3xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-medium text-[#FFF6E7]">Your personal sleep card</span>
+              <span className="text-[11px] font-mono text-[#B6B1CE]">PNG · ready to save</span>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/card/${encodeURIComponent(lead.publicToken)}`}
+              alt={`${arch.name} card`}
+              className="w-full rounded-2xl border border-[#F4E8D6]/12 bg-[#0F0D27]"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <a
+                href={`/api/card/${encodeURIComponent(lead.publicToken)}`}
+                download={`soorich-${lead.archetype}.png`}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-full border border-[#F4E8D6]/18 px-2.5 py-2 text-[11px] font-medium text-[#FFF6E7] hover:border-[#F3CD87]/50 transition"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" /> Story
+              </a>
+              <a
+                href={`/api/card/${encodeURIComponent(lead.publicToken)}?wide=1`}
+                download="sleep-preview.png"
+                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-full border border-[#F4E8D6]/18 px-2.5 py-2 text-[11px] font-medium text-[#FFF6E7] hover:border-[#F3CD87]/50 transition"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" /> Wide
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(refUrl);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1 rounded-full bg-[#FFF6E7]/10 px-2.5 py-2 text-[11px] font-medium text-[#FFF6E7] hover:bg-[#FFF6E7]/16 transition cursor-pointer"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-[#9FD1BC]" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? "Copied" : "Share"}
+              </button>
+            </div>
+            <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] px-3 py-2 font-mono text-[11px] text-[#CBC6DE] truncate">
+              {refUrl}
+            </div>
+          </div>
+
+          {/* Local Inbox Welcome + Double opt-in */}
+          <div className="card-night rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#FFF6E7]">
+                <Mail className="h-4 w-4 text-[#F3CD87]" />
+                Welcome email · local inbox
+              </div>
+              <span className="rounded-full border border-[#F3CD87]/35 bg-[#F3CD87]/12 px-2 py-0.5 font-mono text-[9px] text-[#F8D89B]">
+                LOCAL PREVIEW
+              </span>
+            </div>
+            {resultEmail ? (
+              <div className="space-y-2.5 text-xs">
+                <div className="text-[#EDE3D6] font-medium">{resultEmail.subject}</div>
+                <p className="text-[11px] text-[#B6B1CE] leading-relaxed">
+                  No email left this device. Open the preview to read your welcome note and confirm updates.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showEmailPreview) void fetch(`/api/open/${resultEmail.id}`, { method: "POST" });
+                    setShowEmailPreview(showEmailPreview ? null : resultEmail.id);
+                  }}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#1B1530] hover:bg-[#ffe1a6] transition cursor-pointer"
+                >
+                  {showEmailPreview ? "Close local inbox" : "Open local inbox & confirm"}
+                </button>
+                {showEmailPreview && (
+                  <iframe
+                    title="Local welcome email preview"
+                    src={`/api/inbox/${resultEmail.id}`}
+                    className="w-full rounded-xl border border-white/15 bg-[#0C0A21]"
+                    height={510}
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[#B6B1CE]">No welcome email preview prepared.</p>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-2.5 border-t border-[#F4E8D6]/10 text-xs">
+              {lead.emailConsent &&
+                !lead.marketingPaused &&
+                !lead.doubleOptInConfirmed &&
+                !lead.unsubscribedAt && (
+                  <Link
+                    prefetch={false}
+                    href={`/confirm/${lead.publicToken}`}
+                    className="min-h-[36px] inline-flex items-center rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/12 px-3.5 py-1 text-[#BCE5D4] hover:bg-[#9FD1BC]/22"
+                  >
+                    Confirm updates
+                  </Link>
+                )}
+              {lead.doubleOptInConfirmed && (
+                <span className="min-h-[36px] inline-flex items-center rounded-full border border-[#9FD1BC]/35 bg-[#9FD1BC]/12 px-3.5 py-1 text-[#BCE5D4]">
+                  Confirmed ✓
+                </span>
+              )}
+              <Link
+                prefetch={false}
+                href={`/unsubscribe/${lead.publicToken}`}
+                className="min-h-[36px] inline-flex items-center rounded-full border border-[#F4E8D6]/16 px-3.5 py-1 text-[#CBC6DE] hover:text-[#F2A799]"
+              >
+                {lead.unsubscribedAt ? "Unsubscribed" : "Unsubscribe in one tap"}
+              </Link>
+            </div>
+
+            {waMsg?.whatsappUrl && (
+              <div className="pt-2.5 border-t border-[#F4E8D6]/10 space-y-1.5">
+                <a
+                  href={waMsg.whatsappUrl}
+                  download="ritual-note.txt"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/14 px-4 py-2 text-xs font-medium text-[#BCE5D4] hover:bg-[#9FD1BC]/22 transition"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Save WhatsApp preview
+                </a>
+                <p className="text-[10px] text-[#A7A1C0]">
+                  Local preview only — no real WhatsApp message was sent.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+
+      {/* User Journey & Night 2 Check-in (NO holdout jargon!) */}
+      <section className="card-night rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-1">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#F3CD87]">
+              Your evening journey
+            </div>
+            <h2 className="font-serif text-3xl sm:text-[40px] text-[#FFF6E7] leading-[1.08]">
+              {lead.simulatedDay >= 2 ? `Ready for Night 2, ${firstName}?` : "How your first nights flow"}
+            </h2>
+          </div>
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/12 px-3.5 py-1.5 font-mono text-[11px] text-[#BCE5D4]">
+            <Moon className="h-3.5 w-3.5" />
+            {lead.bedtime} bedtime → {night2Time} reminder (preview)
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {STAGES.map((s) => {
+            const day = s.key === "reorder" ? prod.servings - 4 : s.day;
+            const passed = lead.simulatedDay >= day;
+            const active = lead.journeyStage === s.key;
+            return (
+              <div
+                key={s.key}
+                className={`rounded-2xl border p-4 space-y-1 ${
+                  active
+                    ? "border-[#F3CD87] bg-[#F3CD87]/14"
+                    : passed
+                      ? "border-[#9FD1BC]/40 bg-[#9FD1BC]/10"
+                      : "border-[#F4E8D6]/12 bg-[#0F0D27]"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] text-[#BBB6D4]">
+                    {s.key === "night_2" ? `Day ${day} · ${night2Time}` : `Day ${day}`}
+                  </span>
+                  {passed ? (
+                    <Check className="h-3.5 w-3.5 text-[#9FD1BC]" />
+                  ) : (
+                    <Clock className="h-3.5 w-3.5 text-[#9E98B8]" />
+                  )}
+                </div>
+                <div className="text-sm font-semibold text-[#FFF6E7]">{s.label}</div>
+                <div className="text-[11px] text-[#BBB6D4]">{s.hint}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        {isStockOut && !lead.marketingPaused && (
+          <div className="rounded-xl border border-[#F3CD87]/35 bg-[#F3CD87]/10 px-4 py-2.5 text-xs text-[#F8D89B]">
+            {prod.name} is currently out of stock — we won&apos;t send a reorder push, only a quiet back-in-stock note.
+          </div>
+        )}
+
+        {lead.becameBuyer && lead.simulatedDay >= 2 && !lead.marketingPaused && (
+          <div className="rounded-2xl border border-[#F3CD87]/40 bg-[#F3CD87]/10 p-5 space-y-3">
+            <div className="font-serif text-2xl sm:text-3xl text-[#FFF6E7]">
+              Did you use it on Night 2?
+            </div>
+            <p className="text-xs text-[#DDD9EE]">
+              One tap helps us keep updates calm and honest. Local preview only.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {["I used it on Night 2", "I skipped Night 2"].map((t, i) => (
+                <button
+                  key={t}
+                  type="button"
+                  disabled={!!busyAction}
+                  onClick={() => handleSendReply(t)}
+                  className={
+                    i === 0
+                      ? "min-h-[46px] rounded-full bg-[#F3CD87] px-6 py-2.5 text-sm font-semibold text-[#1B1530] hover:bg-[#ffe1a6] transition cursor-pointer"
+                      : "min-h-[46px] rounded-full border border-[#F4E8D6]/22 bg-[#FFF6E7]/6 px-6 py-2.5 text-sm font-medium text-[#FFF6E7] hover:border-[#F3CD87]/45 transition cursor-pointer"
+                  }
+                >
+                  {i === 0 ? "Yes, I used it" : "Skipped it"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Reply box */}
+        <div className="rounded-2xl border border-[#F4E8D6]/12 bg-[#0F0D27] p-4 sm:p-5 space-y-3">
+          <div className="space-y-0.5">
+            <h3 className="font-serif text-2xl text-[#FFF6E7]">Reply in your own words</h3>
+            <p className="text-xs text-[#BBB6D4]">
+              Tap a quick reply or write below. Saying STOP stops updates immediately; problems pause everything.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_REPLIES.map((qr) => {
+              const isMelted = qr.toLowerCase().includes("melted");
+              return (
+                <button
+                  key={qr}
+                  type="button"
+                  onClick={() => handleSendReply(qr)}
+                  disabled={busyAction !== null || Boolean(lead.deletedAt)}
+                  className={`min-h-[38px] rounded-full border px-3 py-1.5 text-xs transition cursor-pointer disabled:opacity-50 ${
+                    isMelted
+                      ? "border-[#E07A68]/50 bg-[#E07A68]/12 text-[#F2A799] hover:border-[#E07A68]"
+                      : "border-[#F4E8D6]/14 bg-[#FFF6E7]/5 text-[#DDD9EE] hover:border-[#F3CD87]/45 hover:text-[#FFF6E7]"
+                  }`}
+                >
+                  &ldquo;{qr}&rdquo;
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              placeholder='Type any reply — e.g. "The box arrived melted" or "band karo"'
+              className="flex-1 min-h-[44px] rounded-xl border border-[#F4E8D6]/16 bg-[#0C0A21] px-3.5 py-2 text-sm text-[#FFF6E7] placeholder:text-[#A59EBE] focus:outline-none focus:border-[#F3CD87]/70"
+            />
+            <button
+              type="button"
+              onClick={() => handleSendReply()}
+              disabled={busyAction !== null || !replyText.trim()}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F3CD87] px-5 py-2 text-xs font-semibold text-[#1B1530] hover:bg-[#ffe1a6] disabled:opacity-50 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" /> Send reply
+            </button>
+          </div>
+
+          {replies.length > 0 && (
+            <div className="space-y-2 pt-3 border-t border-[#F4E8D6]/10">
+              {replies.map((r) => (
+                <div
+                  key={r.id}
+                  className="rounded-xl border border-[#F4E8D6]/10 bg-[#171432] p-3 text-xs space-y-1"
+                >
+                  <div className="font-medium text-[#FFF6E7]">&ldquo;{r.text}&rdquo;</div>
+                  <div className="text-[#BBB6D4]">Saved note: {r.draftReply}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* QUARANTINED DEMO-ONLY TRAY — visually separated from real user actions */}
+      <section
+        aria-label="Demo only controls"
+        className="rounded-3xl border border-dashed border-[#E07A68]/70 bg-[#1D1418]/90 p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="inline-flex self-start items-center gap-1.5 rounded-full border border-[#E07A68]/60 bg-[#E07A68]/18 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#F2A799]">
+            <FlaskConical className="h-3.5 w-3.5" /> Demo only · not shown to real visitors
+          </span>
+          <span className="text-xs text-[#E5CBC5]">
+            Clock: Day {lead.simulatedDay} · Confirm updates above before jumping
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {STAGES.map((s) => {
+            const day = s.key === "reorder" ? prod.servings - 4 : s.day;
+            const passed = lead.simulatedDay >= day;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                disabled={passed || lead.marketingPaused || busyAction !== null || Boolean(lead.deletedAt)}
+                onClick={() => handleFastForward(s.key, s.key === "reorder" && isStockOut)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-[#E07A68]/45 bg-[#FFF6E7]/5 px-4 py-1.5 text-xs text-[#EDE3D6] hover:border-[#F3CD87] disabled:opacity-45 cursor-pointer"
+              >
+                {busyAction === s.key ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FastForward className="h-3.5 w-3.5 text-[#F2A799]" />
+                )}
+                Jump: {s.label}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleMarkBuyer}
+            disabled={busyAction === "buyer"}
+            className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-medium transition cursor-pointer ${
+              lead.becameBuyer
+                ? "border-[#9FD1BC]/55 bg-[#9FD1BC]/18 text-[#BCE5D4]"
+                : "border-[#F3CD87]/45 bg-[#F3CD87]/10 text-[#F8D89B]"
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5" />
+            {lead.becameBuyer ? "Buyer marked (demo)" : "Mark as buyer (demo)"}
+          </button>
+        </div>
+
+        {data.audit && data.audit.length > 0 && (
+          <details className="rounded-xl border border-[#F4E8D6]/12 bg-[#0F0D27] p-3.5 text-xs">
+            <summary className="cursor-pointer font-medium text-[#CBC6DE]">
+              Local decision log ({data.audit.length} records · debug only)
+            </summary>
+            <div className="mt-3 space-y-3">
+              {data.audit.map((a) => (
+                <details key={a.id} className="border-t border-[#F4E8D6]/8 pt-2">
+                  <summary className="cursor-pointer text-[#F3CD87] font-mono text-[11px]">
+                    {a.action.replaceAll("_", " ")} · {a.actor} · {a.promptVersion}
+                  </summary>
+                  <p className="my-2 text-[#DDD9EE]">{a.inputSummary}</p>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-all text-[11px] font-mono text-[#CBC6DE]">
+                    {JSON.stringify(a.outputJson, null, 2)}
+                  </pre>
+                </details>
+              ))}
+            </div>
+          </details>
+        )}
+
+        <details className="rounded-xl border border-[#F4E8D6]/12 bg-[#0F0D27] p-3.5 text-xs">
+          <summary className="cursor-pointer font-medium text-[#CBC6DE]">
+            Local message previews ({messages.length})
+          </summary>
+          <div className="mt-3 space-y-2.5">
+            {messages.map((m) => (
+              <div key={m.id} className="rounded-xl border border-[#F4E8D6]/10 bg-[#171432] p-3 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase text-[#FFF6E7]">
+                    {m.channel} · {m.kind.replaceAll("_", " ")}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#BCE5D4]">
+                    {m.approvalStatus.replaceAll("_", " ")} · {m.deliveryStatus.replaceAll("_", " ")}
+                  </span>
+                </div>
+                {m.subject && <div className="font-medium text-[#F8D89B]">{m.subject}</div>}
+                <p className="text-[#D2CDE4] whitespace-pre-wrap leading-relaxed">{m.body}</p>
+                {m.scheduledFor && (
+                  <div className="font-mono text-[10px] text-[#BCE5D4]">Planned: {m.scheduledFor}</div>
+                )}
+                {m.deliveryStatus === "preview_only" && (
+                  <a href={`/api/inbox/${m.id}`} className="inline-block underline text-[#F3CD87]">
+                    Open local email
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
+      </section>
     </div>
   );
 }

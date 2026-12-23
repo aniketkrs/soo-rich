@@ -1,4 +1,5 @@
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
+import { PrecedenceLadder } from "@/components/PrecedenceLadder";
 import { ActorBadge } from "@/components/Badge";
 import { APPROVED_CLAIMS_LIBRARY, BLOCKED_CLAIM_PATTERNS } from "@/lib/domain/catalog";
 import { ShieldCheck, Ban } from "lucide-react";
@@ -20,7 +21,7 @@ const WORKFLOW_STEPS = [
 
 export default function AiVsRulesPage() {
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-8">
         <div className="space-y-2 max-w-3xl">
           <div className="flex flex-wrap gap-2">
@@ -28,11 +29,13 @@ export default function AiVsRulesPage() {
             <ActorBadge actor="ai" label="AI = messy language & 1:1 writing" />
             <ActorBadge actor="human" label="Human = judgment & approval" />
           </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">AI vs Rules</h1>
+          <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">AI vs Rules</h1>
           <p className="text-sm text-[#CBC6DE]">
             AI is used only where fixed rules break down. Every step shows who owns it, why, and what happens if the LLM is slow or down.
           </p>
         </div>
+
+        <PrecedenceLadder />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {WORKFLOW_STEPS.map((s) => (
@@ -89,6 +92,6 @@ export default function AiVsRulesPage() {
           </section>
         </div>
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }

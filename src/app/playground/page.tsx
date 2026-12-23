@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
 import { ActorBadge, FlagPill, RouteBadge } from "@/components/Badge";
 import { Play, ShieldAlert, CheckCircle2, Sparkles } from "lucide-react";
 
@@ -90,17 +90,17 @@ export default function PlaygroundPage() {
   }
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-6">
         <div className="space-y-2 max-w-3xl">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ActorBadge actor="ai" label="Rules + AI sandbox" />
             <span className="text-xs text-[#BBB6D4]">Nothing is saved to real leads</span>
           </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">Live Test Box</h1>
-          <p className="text-sm text-[#CBC6DE]">
-            Use fictional text here. Samples and draft checks go to the models assigned in Connections, including any enabled cloud providers.
-          </p>
+          <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">Live Test Box</h1>
+          <div className="rounded-xl border border-[#F3CD87]/45 bg-[#F3CD87]/12 px-4 py-2.5 text-xs text-[#F8D89B]">
+            Use fictional text only. Samples and draft checks go to the models assigned in Connections, including any enabled cloud providers.
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -284,6 +284,6 @@ export default function PlaygroundPage() {
           </div>
         </div>
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }

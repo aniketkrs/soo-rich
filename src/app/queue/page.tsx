@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
+import { PrecedenceLadder } from "@/components/PrecedenceLadder";
 import { FlagPill, RouteBadge } from "@/components/Badge";
 import { Check, ExternalLink, ShieldAlert } from "lucide-react";
 
@@ -57,17 +58,19 @@ export default function QueuePage() {
   }
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-6">
-        <div className="space-y-1 max-w-3xl">
-          <div className="flex items-center gap-2 text-xs text-[#F2A799]">
+        <div className="space-y-1.5 max-w-3xl">
+          <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#F2A799]">
             <ShieldAlert className="h-4 w-4" /> Safety, low confidence (&lt;0.6), distress, abuse &amp; commercial leads
           </div>
-          <h1 className="font-serif text-4xl text-[#FFF6E7]">Human Review Queue</h1>
+          <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">Human Review Queue</h1>
           <p className="text-sm text-[#CBC6DE]">
-            None of these are auto-routed or sent marketing pushes. A human reads the quote and decides every next step.
+            &ldquo;The score suggests who might try it. You still decide what leaves the queue.&rdquo; None of these receive automated marketing pushes.
           </p>
         </div>
+
+        <PrecedenceLadder />
 
         {loading && <div className="text-sm text-[#BBB6D4]">Loading queue…</div>}
         {!loading && items.length === 0 && (
@@ -83,8 +86,10 @@ export default function QueuePage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-serif text-2xl text-[#FFF6E7]">{item.name}</span>
-                    {item.isSeed && (
-                      <span className="rounded bg-[#FFF6E7]/8 px-1.5 py-0.5 text-[9px] uppercase text-[#B6B1CE]">Seed</span>
+                    {item.isSeed ? (
+                      <span className="rounded-full border border-[#F4E8D6]/18 bg-[#FFF6E7]/8 px-2 py-0.5 font-mono text-[9px] uppercase text-[#B6B1CE]">Simulated</span>
+                    ) : (
+                      <span className="rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/18 px-2 py-0.5 font-mono text-[9px] uppercase text-[#BCE5D4]">Live</span>
                     )}
                   </div>
                   <div className="text-xs text-[#B6B1CE]">
@@ -142,6 +147,6 @@ export default function QueuePage() {
           ))}
         </div>
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }

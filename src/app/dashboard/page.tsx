@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
+import { FounderShell } from "@/components/FounderShell";
+import { PrecedenceLadder } from "@/components/PrecedenceLadder";
 import { LiveCountersBar, type LiveMetrics } from "@/components/LiveCountersBar";
 import { ActorBadge, FlagPill, RouteBadge } from "@/components/Badge";
 import { ARCHETYPES, PRODUCTS, type ArchetypeId, type ProductId } from "@/lib/domain/catalog";
@@ -45,6 +46,7 @@ interface LeadRow {
   promptVersion: string;
   isSeed: boolean;
   isSpam: boolean;
+  openAnswer?: string;
   deletedAt: string | null;
   journeyStage: string;
   referralCount: number;
@@ -191,11 +193,11 @@ export default function DashboardPage() {
   }
 
   return (
-    <AppShell wide>
+    <FounderShell wide>
       <div className="space-y-6">
         {/* Live Toast Banner */}
         {liveAlert && (
-          <div role="status" className="sticky top-16 z-30 rounded-2xl border border-[#F3CD87]/50 bg-[#2C2560] px-4 py-3 flex items-center justify-between gap-3 text-sm text-[#FFF6E7]">
+          <div role="status" className="sticky top-4 z-30 rounded-2xl border border-[#F3CD87]/50 bg-[#2C2560] px-4 py-3 flex items-center justify-between gap-3 text-sm text-[#FFF6E7] shadow-xl">
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[#F8D89B] shrink-0" />
               <span>{liveAlert}</span>
@@ -203,7 +205,7 @@ export default function DashboardPage() {
             <button
               type="button"
               onClick={() => setLiveAlert(null)}
-              className="text-xs text-[#F8D89B] hover:underline cursor-pointer"
+              className="text-xs text-[#F8D89B] hover:underline cursor-pointer shrink-0"
             >
               Dismiss
             </button>
@@ -211,43 +213,76 @@ export default function DashboardPage() {
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs text-[#9FD1BC]">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#BCE5D4]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#9FD1BC] animate-pulse" />
-              Local activity · updates automatically
+              This Mac only · email &amp; WhatsApp are local previews · no real dispatch
             </div>
-            <h1 className="font-serif text-4xl text-[#FFF6E7]">Founder Dashboard</h1>
+            <h1 className="font-serif text-4xl sm:text-[44px] leading-[1.06] text-[#FFF6E7]">Founder Dashboard</h1>
             <p className="text-sm text-[#CBC6DE]">
-              New sign-ups appear above the simulated profiles. Approve messages here before they reach the local inbox.
+              Local sign-ups appear above the 120 simulated profiles. Approve messages here before they reach the local inbox.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/connections" className="rounded-full border border-white/20 px-4 py-2 text-xs">AI connections</Link>
-            <Link
-              href="/"
-              className="rounded-full bg-[#F3CD87] px-4 py-2 text-xs font-semibold text-[#0C0A21] hover:bg-[#E2B588]"
-            >
-              + Take the check
+            <Link href="/connections" className="min-h-[40px] inline-flex items-center rounded-full border border-[#F4E8D6]/18 px-4 py-2 text-xs text-[#DDD9EE] hover:border-[#F3CD87]/45">
+              AI connections
             </Link>
             <button
               type="button"
               onClick={() => setRefreshKey((k) => k + 1)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#F4E8D6]/16 px-3.5 py-2 text-xs text-[#DDD9EE] hover:border-[#F3CD87]/40 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-[#F4E8D6]/18 px-3.5 py-2 text-xs text-[#DDD9EE] hover:border-[#F3CD87]/40 cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
           </div>
         </div>
 
-        {metrics?.localStats && <div className="text-sm text-[#CBC6DE] flex gap-x-6 gap-y-2 flex-wrap">
-          <b className="text-[#F8D89B]">This Mac only</b>
-          <span>{metrics.localStats.leads} sign-ups from {metrics.localStats.completions} completed checks</span>
-          <span>{metrics.localStats.high} high intent</span>
-          <span>{metrics.localStats.opens} welcome previews opened</span>
-          <span>Night 2 use · {metrics.localStats.checkIns?metrics.localStats.night2+" of "+metrics.localStats.checkIns+" replies":"no replies yet"}</span>
-        </div>}
-        <div className="text-xs text-[#BBB6D4]">All activity below includes simulated profiles and test labels.</div>
-        <LiveCountersBar refreshKey={refreshKey} initialMetrics={metrics} />
+        {/* Qualified waitlist definition + Local isolated stats */}
+        {metrics?.localStats && (
+          <div className="rounded-2xl border border-[#F3CD87]/30 bg-[#191637] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-mono font-semibold uppercase tracking-[0.1em] text-[#F8D89B]">
+                This Mac only · isolated from simulated data
+              </span>
+              <span className="text-[#CBC6DE]">
+                Qualified waitlist = all 4 saved: score done + valid contact + consent + own words. Raw count ≠ qualified.
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] px-3.5 py-2.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#BBB6D4]">Local sign-ups</div>
+                <div className="font-mono text-xl font-semibold text-[#FFF6E7] mt-0.5">{metrics.localStats.leads}</div>
+                <div className="text-[11px] text-[#A7A1C0]">from {metrics.localStats.completions} completed checks</div>
+              </div>
+              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] px-3.5 py-2.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#BBB6D4]">High intent (local)</div>
+                <div className="font-mono text-xl font-semibold text-[#F8D89B] mt-0.5">{metrics.localStats.high}</div>
+                <div className="text-[11px] text-[#A7A1C0]">suggestion only · human gated</div>
+              </div>
+              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] px-3.5 py-2.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#BBB6D4]">Welcome opened</div>
+                <div className="font-mono text-xl font-semibold text-[#D2C6EA] mt-0.5">{metrics.localStats.opens}</div>
+                <div className="text-[11px] text-[#A7A1C0]">local preview activity</div>
+              </div>
+              <div className="rounded-xl border border-[#F4E8D6]/10 bg-[#0F0D27] px-3.5 py-2.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#BBB6D4]">Night 2 use</div>
+                <div className="font-mono text-xl font-semibold text-[#BCE5D4] mt-0.5">
+                  {metrics.localStats.checkIns ? `${metrics.localStats.night2}/${metrics.localStats.checkIns}` : "—"}
+                </div>
+                <div className="text-[11px] text-[#A7A1C0]">
+                  {metrics.localStats.checkIns ? "check-in replies" : "no replies yet"}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A7A1C0]">
+            Combined totals below include 120 simulated profiles &amp; synthetic test labels (illustrations only — not real founding members)
+          </div>
+          <LiveCountersBar audience="founder" refreshKey={refreshKey} initialMetrics={metrics} />
+        </div>
 
         {/* System Health + Cost Cap + Stock Switches */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -399,11 +434,11 @@ export default function DashboardPage() {
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-[#FFF6E7]">{l.name}</span>
                             {l.isSeed ? (
-                              <span className="rounded bg-[#FFF6E7]/8 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[#B6B1CE]">
-                                Seed
+                              <span className="rounded-full border border-[#F4E8D6]/18 bg-[#FFF6E7]/8 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#B6B1CE]">
+                                Simulated
                               </span>
                             ) : (
-                              <span className="rounded bg-[#9FD1BC]/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[#BCE5D4]">
+                              <span className="rounded-full border border-[#9FD1BC]/40 bg-[#9FD1BC]/18 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#BCE5D4]">
                                 Live
                               </span>
                             )}
@@ -437,17 +472,22 @@ export default function DashboardPage() {
                         <td className="px-4 py-3 text-right">
                           <div className="flex flex-col items-end gap-1">
                             {l.pendingMessage && (
-                              <span className="rounded-full bg-[#F3CD87]/18 text-[#F8D89B] px-2 py-0.5 text-[10px]">
-                                Approve draft
+                              <span className="rounded-full border border-[#F3CD87]/40 bg-[#F3CD87]/18 text-[#F8D89B] px-2 py-0.5 font-mono text-[10px]">
+                                Pending approval
+                              </span>
+                            )}
+                            {l.marketingPaused && (
+                              <span className="rounded-full border border-[#E07A68]/45 bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 font-mono text-[10px]">
+                                Paused
                               </span>
                             )}
                             {l.becameBuyer && (
-                              <span className="rounded-full bg-[#9FD1BC]/18 text-[#BCE5D4] px-2 py-0.5 text-[10px]">
-                                Buyer ✓
+                              <span className="rounded-full border border-[#9FD1BC]/45 bg-[#9FD1BC]/18 text-[#BCE5D4] px-2 py-0.5 font-mono text-[10px]">
+                                Buyer (demo) ✓
                               </span>
                             )}
                             {l.aiPending && (
-                              <span className="rounded-full bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 text-[10px]">
+                              <span className="rounded-full border border-[#E07A68]/40 bg-[#E07A68]/18 text-[#F2A799] px-2 py-0.5 font-mono text-[10px]">
                                 AI pending
                               </span>
                             )}
@@ -490,6 +530,15 @@ export default function DashboardPage() {
                 <ActorBadge actor={selected.aiMode === "live_llm" ? "ai" : "rule"} label={`${selected.aiMode} · ${selected.promptVersion}`} />
               </div>
 
+              {selected.openAnswer && (
+                <div className="rounded-2xl bg-[#0F0D27] border border-[#B8A7D9]/35 p-3.5 space-y-1.5 text-xs">
+                  <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#D2C6EA]">
+                    Concern verbatim (own words · never re-asked)
+                  </div>
+                  <p className="text-[#EDE3D6] leading-relaxed">&ldquo;{selected.openAnswer}&rdquo;</p>
+                </div>
+              )}
+
               <div className="rounded-2xl bg-[#12102C] border border-[#F4E8D6]/10 p-3.5 space-y-2 text-xs">
                 <div className="text-[#D2C6EA] font-medium">Reasons (quoting lead&apos;s words)</div>
                 <ul className="space-y-1 text-[#EDE3D6]">
@@ -504,15 +553,18 @@ export default function DashboardPage() {
 
               {/* Drafted message waiting for founder approval */}
               {selected.pendingMessage && (
-                <div className="rounded-2xl border border-[#F3CD87]/35 bg-[#F3CD87]/8 p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-[#F8D89B]">
-                      Drafted message ({selected.pendingMessage.kind.replaceAll("_", " ")})
+                <div className="rounded-2xl border border-[#F3CD87]/50 bg-[#231E3E] p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[#F8D89B]">
+                      Human gate · {selected.pendingMessage.kind.replaceAll("_", " ")}
                     </span>
-                    <span className={selected.pendingMessage.claimCheckPassed ? "text-[#BCE5D4]" : "text-[#F2A799]"}>
+                    <span className={selected.pendingMessage.claimCheckPassed ? "text-[#BCE5D4] font-mono text-[10px]" : "text-[#F2A799] font-mono text-[10px]"}>
                       {selected.pendingMessage.claimCheckPassed ? "Claims OK" : "Blocked claim"}
                     </span>
                   </div>
+                  <p className="font-serif italic text-base text-[#F8D89B] leading-snug">
+                    &ldquo;The score suggests who might try it. You still decide what leaves the queue.&rdquo;
+                  </p>
 
                   {editingMsgId === selected.pendingMessage.id ? (
                     <textarea
@@ -578,28 +630,49 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              <div className="flex flex-wrap gap-2 text-xs">
-                <Link
-                  href={`/result/${selected.publicToken}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F4E8D6]/18 px-3 py-1.5 text-[#FFF6E7] hover:border-[#F3CD87]/45"
-                >
-                  Open full journey <ExternalLink className="h-3 w-3" />
-                </Link>
+              {/* Distinct Buyer Outcome Box (kept separate from Approval!) */}
+              <div className="rounded-2xl border border-[#9FD1BC]/40 bg-[#132222] p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#BCE5D4]">
+                    First order outcome · separate from approval
+                  </span>
+                  <span className="rounded-full border border-[#F3CD87]/40 bg-[#F3CD87]/14 px-2 py-0.5 font-mono text-[9px] text-[#F8D89B]">
+                    DEMO
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#D7E6E0] leading-relaxed">
+                  Message approval feeds draft wording (Loop 1). Marking a buyer tests intent cut-offs (Loop 2). Kept distinct.
+                </p>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => toggleBuyer(selected)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#9FD1BC]/40 px-3 py-1.5 text-[#BCE5D4] cursor-pointer"
+                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-full border border-[#9FD1BC]/55 bg-[#9FD1BC]/16 px-3 py-1.5 font-medium text-[#BCE5D4] hover:bg-[#9FD1BC]/24 cursor-pointer"
                 >
-                  <ShoppingBag className="h-3 w-3" /> {selected.becameBuyer ? "Unmark buyer" : "Mark buyer (demo)"}
+                  <ShoppingBag className="h-3.5 w-3.5" /> {selected.becameBuyer ? "Unmark buyer (demo)" : "Mark buyer (demo) — record first order"}
                 </button>
-                {["launch_day","night_2","week_1","reorder"].map(stage=><button key={stage} disabled={busy||selected.marketingPaused} onClick={()=>quickFastForward(selected.id,stage)} className="inline-flex items-center gap-1 rounded-full border border-[#F3CD87]/40 px-3 py-2 text-[#F8D89B] disabled:opacity-50"><FastForward size={14}/> {stage.replaceAll("_"," ")}</button>)}
+              </div>
+
+              {/* Holdout honest note (founder only!) */}
+              <div className="rounded-xl border border-[#B8A7D9]/35 bg-[#1C1736] px-3.5 py-2.5 text-[11px] text-[#D2C6EA] leading-relaxed">
+                <span className="font-mono font-semibold text-[#D2C6EA]">Experiment holdout (founder only):</span>{" "}
+                10% holdout group gets no Night 2 reminder. The word &ldquo;holdout&rdquo; never appears on user screens.
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-xs">
+                <Link
+                  href={`/result/${selected.publicToken}`}
+                  className="min-h-[38px] inline-flex items-center gap-1 rounded-full border border-[#F4E8D6]/18 px-3 py-1.5 text-[#FFF6E7] hover:border-[#F3CD87]/45"
+                >
+                  Open full journey <ExternalLink className="h-3 w-3" />
+                </Link>
+                {["launch_day","night_2","week_1","reorder"].map(stage=><button key={stage} disabled={busy||selected.marketingPaused} onClick={()=>quickFastForward(selected.id,stage)} className="min-h-[38px] inline-flex items-center gap-1 rounded-full border border-[#F3CD87]/40 px-3 py-1.5 text-[#F8D89B] disabled:opacity-50"><FastForward size={14}/> {stage.replaceAll("_"," ")}</button>)}
                 {selected.aiPending && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => retryAi(selected.id)}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#B8A7D9]/40 px-3 py-1.5 text-[#D2C6EA] cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center gap-1 rounded-full border border-[#B8A7D9]/40 px-3 py-1.5 text-[#D2C6EA] cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3" /> Retry AI
                   </button>
@@ -608,7 +681,9 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
+
+        <PrecedenceLadder />
       </div>
-    </AppShell>
+    </FounderShell>
   );
 }
