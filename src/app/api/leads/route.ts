@@ -1,6 +1,9 @@
 import { NextResponse, after } from "next/server";
 import { LeadSubmitSchema } from "@/lib/domain/schemas";
 import { listLeadsForDashboard, processLeadSubmission, retryLeadAi } from "@/lib/services/pipeline";
+import { ensureDbReady, schema } from "@/db";
+import { eq } from "drizzle-orm";
+import { buildMe } from "@/lib/services/me";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +55,12 @@ export async function POST(request: Request) {
     if(process.env.NODE_ENV!=="test" && result.intent.flags.includes("ai_pending") && !result.routing.pauseMarketing){
       after(async()=>{await retryLeadAi(result.id)});
     }
-    return NextResponse.json(result, { status: 201 });
+    // The founder (or the Mac, where the founder screens are open) gets the full result.
+    // Anyone else gets only their private link and their own card, never scores, routes or flags.
+    if (request.headers.get("x-soo-founder") === "1") return NextResponse.json(result, { status: 201 });
+    const db = await ensureDbReady();
+    const [lead] = await db.select().from(schema.leads).where(eq(schema.leads.publicToken, result.publicToken)).limit(1);
+    return NextResponse.json({ publicToken: result.publicToken, me: lead ? await buildMe(db, lead) : null }, { status: 201 });
   } catch (err) {
     console.error("POST /api/leads error", err);
     return NextResponse.json({ error: "Could not save your sleep check" }, { status: 500 });

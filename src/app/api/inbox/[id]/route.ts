@@ -3,13 +3,13 @@ import { ensureDbReady, schema } from "@/db";
 import { buildSooRichEmailHtml } from "@/lib/email/local";
 import { getAppBaseUrl } from "@/lib/utils";
 
-export async function GET(_: Request, {params}: {params:Promise<{id:string}>}) {
+export async function GET(req: Request, {params}: {params:Promise<{id:string}>}) {
   const db=await ensureDbReady();
   const [msg]=await db.select().from(schema.messages).where(eq(schema.messages.id,(await params).id));
   if(!msg || !["preview_only","sent"].includes(msg.deliveryStatus) || msg.approvalStatus==="pending_approval")return new Response(null,{status:404});
   const [lead]=await db.select().from(schema.leads).where(eq(schema.leads.id,msg.leadId));
   if(!lead || lead.deletedAt)return new Response(null,{status:404});
-  const url=getAppBaseUrl(),token=lead.publicToken;
+  const url=getAppBaseUrl(new URL(req.url).origin),token=lead.publicToken;
   const html=buildSooRichEmailHtml({
     subject:msg.subject||"Your evening note",body:msg.body,
     unsubscribeUrl:url+"/unsubscribe/"+token,journeyUrl:url+"/result/"+token,

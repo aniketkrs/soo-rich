@@ -7,6 +7,7 @@ import { personalLine, quoteOf, ritualFor } from "@/lib/ui/ritual";
 import { scoreQuiz } from "@/lib/domain/rules";
 import { Brand, Credit, QuietMoon, Ripples, TopBar, UserScreen } from "./UserBits";
 import { ResultCardView, SharePreview } from "./ResultCard";
+import { savePhoneCopy } from "@/lib/ui/phone-copy";
 
 type View = "home" | "q" | "words" | "contact" | "saving" | "error" | "private" | "share";
 const TOTAL = 7;
@@ -89,6 +90,7 @@ export function SleepCheck() {
         setView(json.challenge ? "contact" : "error");
         return;
       }
+      if (json.me?.temporary) savePhoneCopy(json.publicToken, json.me);
       router.push(`/result/${json.publicToken}?welcome=1`);
     } catch {
       setError(null);
