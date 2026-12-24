@@ -58,7 +58,7 @@ export default function RepliesPage() {
             const closed = r.draftStatus === "closed";
             return (
               <article key={r.id} className="f-panel" style={{ padding: 18, borderColor: problem && !closed ? "#ffb3a755" : undefined }}>
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+                <div className="f-reply-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
                       {l ? <Link href={`/people/${l.publicToken}`} style={{ font: "600 15px DM, sans-serif" }}>{r.leadName}</Link> : <b>{r.leadName}</b>}
@@ -73,7 +73,7 @@ export default function RepliesPage() {
                     )}
                   </div>
                   {!r.isStop && !closed && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div className="f-reply-actions">
                       {r.draftReply && r.draftStatus === "pending" && <button className="f-btn gold sm" onClick={() => update(r, "approved")}><Check size={13} aria-hidden="true" /> Approve answer</button>}
                       {problem && <button className="f-btn lilac sm" onClick={() => update(r, "closed")}>Close problem</button>}
                     </div>

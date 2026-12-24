@@ -39,13 +39,13 @@ export default function ApprovalsPage() {
       ) : rows.length === 0 ? (
         <section className="f-panel"><div className="f-empty"><b>No drafts waiting.</b>When the system prepares a message, it waits here for you.</div></section>
       ) : (
-        <div className="f-grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(440px,1fr))" }}>
+        <div className="f-grid f-approval-grid">
           {rows.map((l) => {
             const m = l.pendingMessage!;
             const ready = !l.marketingPaused && l.emailConsent !== false;
             return (
               <article key={m.id} className="f-panel" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div className="f-approval-head">
                   <span className="f-score">{l.sleepScore}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Link href={`/people/${l.publicToken}`} style={{ font: "600 16px DM, sans-serif" }}>{l.name}</Link>{l.isSeed && <span className="f-small"> · sample</span>}
@@ -56,10 +56,10 @@ export default function ApprovalsPage() {
                 <div className="f-why"><span><b>Why:</b> {ROUTE_WORDS[l.route] ?? l.route}. {quoteOf(l.routeReason, 160)}</span></div>
                 <div className="f-letter">
                   <span className="f-notsent"><Clock size={12} aria-hidden="true" /> Not sent yet</span>
-                  {m.subject && <h3 className="subj" style={{ paddingRight: 120 }}>{m.subject}</h3>}
+                  {m.subject && <h3 className="subj">{m.subject}</h3>}
                   <p>{m.body}</p>
                 </div>
-                <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
+                <div className="f-approval-actions">
                   <button className="f-btn gold" disabled={!!busy || !ready} onClick={() => decide(m.id, "approved", `Approved for ${l.name}.`)}><Check size={15} aria-hidden="true" /> Approve and send</button>
                   <button className="f-btn lilac" disabled={!!busy} onClick={() => decide(m.id, "rejected", `Held for ${l.name}. Nothing was sent.`)}><X size={15} aria-hidden="true" /> Hold for now</button>
                   <Link className="f-btn ghost" href={`/people/${l.publicToken}`}>Open person</Link>

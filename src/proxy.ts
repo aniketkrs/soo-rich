@@ -4,18 +4,32 @@ import {FOUNDER_COOKIE,founderGate,isFounderRequest,isPublicPath} from "@/lib/fo
 
 export async function proxy(request:NextRequest){
   const host=request.headers.get("host"),origin=request.headers.get("origin"),site=request.headers.get("sec-fetch-site");
+  const path=request.nextUrl.pathname;
+  const method=request.method.toUpperCase();
+  // A clicked or redirected document link may legitimately be marked cross-site.
+  // It must still traverse host splitting and the signed-cookie founder gate below.
+  const documentNavigation=(method==="GET"||method==="HEAD")&&path!=="/api"&&!path.startsWith("/api/")
+    &&request.headers.get("sec-fetch-mode")==="navigate"&&request.headers.get("sec-fetch-dest")==="document";
   // Locally only the Mac's own address is trusted (guards against DNS rebinding). On a deployment, its own host.
   const trusted=isAllowedHost(host);
   // A browser may send no Origin (or "null") on a same-origin POST because the page sets Referrer-Policy: no-referrer.
   // Sec-Fetch-Site is set by the browser itself, so a same-origin request without Origin is still safe to accept.
   const ownOrigins=["https://"+host,...(isLocalHost(host)?["http://"+host]:[])];
-  const sameOrigin=(origin!==null&&ownOrigins.includes(origin))||((origin===null||origin==="null")&&site==="same-origin");
+  // On older browsers, trust an exact same-origin Referer only for the login form
+  // when Origin and Fetch Metadata are both absent. Never accept an explicit foreign Origin.
+  let legacyLoginOrigin=false;
+  if(method==="POST"&&path==="/api/founder-login"&&origin===null&&site===null){
+    try{
+      const referrer=new URL(request.headers.get("referer")||"");
+      legacyLoginOrigin=ownOrigins.includes(referrer.origin)&&referrer.pathname==="/founder-login";
+    }catch{}
+  }
+  const sameOrigin=(origin!==null&&ownOrigins.includes(origin))||((origin===null||origin==="null")&&site==="same-origin")||legacyLoginOrigin;
   const write=request.method!=="GET"&&request.method!=="HEAD"&&request.method!=="OPTIONS";
-  if(!trusted || site==="cross-site" || (write && !sameOrigin)){
+  if(!trusted || (site==="cross-site"&&!documentNavigation) || (write && !sameOrigin)){
     return new Response(isDeployed()?"This request was refused.":"Open Soo Rich directly on this Mac.",{status:403});
   }
 
-  const path=request.nextUrl.pathname;
   // Two addresses on a deployment: the admin address serves the founder desk, every other address the user side.
   const side=sideFor(host);
   // A bookmarked user-host login should lead to the protected admin sign-in,
@@ -58,7 +72,9 @@ export async function proxy(request:NextRequest){
   headers.set("x-soo-founder",founder?"1":"0");
   const res=NextResponse.next({request:{headers}});
   res.headers.set("X-Frame-Options","SAMEORIGIN");
-  res.headers.set("Referrer-Policy","no-referrer");
+  // Native form navigation under no-referrer can carry Origin: null. The
+  // login document keeps its same-origin referrer, never sends it cross-origin.
+  res.headers.set("Referrer-Policy",path==="/founder-login"?"same-origin":"no-referrer");
   // Founder screens and data are never stored by a shared cache.
   if(!isPublicPath(path,request.method)) res.headers.set("Cache-Control","private, no-store");
   if(isDeployed()) res.headers.set("Strict-Transport-Security","max-age=31536000");

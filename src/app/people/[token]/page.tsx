@@ -68,7 +68,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
   return (
     <FounderShell>
       <Link href="/people" className="f-btn ghost sm" style={{ marginBottom: 16 }}><ArrowLeft size={14} aria-hidden="true" /> People</Link>
-      <header className="f-panel" style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 28, alignItems: "center" }}>
+      <header className="f-panel f-person-header">
         <span className="f-score lg" aria-label={`Sleep score ${l.sleepScore}`}>{l.sleepScore}</span>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -80,7 +80,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
           <h1 style={{ font: "500 40px/1.1 Instrument, Georgia, serif", margin: "12px 0 8px" }}>{l.name}</h1>
           <p className="f-own lg" style={{ margin: 0 }}>{l.openAnswer ? `“${l.openAnswer}”` : <span className="f-muted" style={{ fontSize: 16 }}>No words shared. Sleep score from the five answers only.</span>}</p>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="f-person-actions">
           <button className="f-btn lilac" disabled={busy || stopped} onClick={() => act(l.marketingPaused ? "Journey resumed." : "Journey paused. Nothing more goes out.", () => api(`/api/leads/${l.id}`, "PATCH", { pauseJourney: !l.marketingPaused }))}>
             {l.marketingPaused ? <><Play size={15} aria-hidden="true" /> Resume journey</> : <><Pause size={15} aria-hidden="true" /> Pause journey</>}
           </button>
