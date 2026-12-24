@@ -84,7 +84,7 @@ One real sign-up on the public page, with no invite link:
 | Confirm email updates | Works, and planned one follow-up for 10 minutes later |
 | Founder desk after sign-in | Shows the same person, score 53, the email address and "Scorecard: Accepted" |
 | Founder pages without a password | Closed. Pages go to sign-in, and data requests return 401 |
-| Follow-up email | Sent once, 14.5 minutes after confirming, and not early. **Inbox arrival not confirmed yet** |
+| Follow-up email | Sent once, 14.5 minutes after confirming, and not early. Aniket confirmed it in the inbox |
 | Unsubscribe | The founder desk changed to "Opted out", with email permission off. **Not shown live:** stopping an email that was already queued, because none was waiting. Automated tests cover that case |
 
 The address used for this test is now opted out and has had its one scorecard. Use a different approved address for part B.

@@ -55,15 +55,15 @@ One real sign-up was made on the public page, with no invite link.
 | Scorecard email received | Yes. Aniket confirmed it reached the inbox, not Spam |
 | Duplicate scorecards | None. One email was sent |
 | "Confirm email updates" | Works, and schedules one follow-up |
+| Follow-up email received | Yes. It was sent once, 14.5 minutes after confirming, and Aniket confirmed it in the inbox |
 | Founder pages without a password | Closed. They redirect to the sign-in page |
 | Founder desk after sign-in | Shows the new person with the same score and their email address |
 | Unsubscribe | The founder desk shows the person as opted out |
 
 ## Not fully checked yet
 
-Do not promise these in the email:
+Do not promise this in the email:
 
-- The follow-up email reaching the inbox. It was sent once, 14.5 minutes after confirming, but nobody has confirmed that it arrived.
 - Unsubscribe stopping an email that is already queued on the live site. Unsubscribing does mark the person as opted out.
 
 ## Limits to know
