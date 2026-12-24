@@ -391,8 +391,9 @@ export async function processLeadSubmission(
     latencyMs: intentRes.meta.latencyMs,
   });
 
-  // Loop 1: Retrieve top 3 similar founder-approved examples
-  const similarExamples = await findSimilarFeedbackExamples(shape.truncatedText,quiz.archetype,3);
+  // Both immediate drafts intentionally use deterministic templates (underBudget=false).
+  // Do not delay the requested result or transmit the note to an optional embedding provider.
+  const similarExamples: Array<{ approvedMessage: string; reason: string }> = [];
 
   // Draft welcome / result message (claims-locked!)
   const draft = await draftPersonalMessage({
@@ -404,6 +405,7 @@ export async function processLeadSubmission(
     language,
     similarExamples,
     underBudget: false,
+    sleepScore: quiz.sleepScore,
     followUpQuestion: intentRes.followUpQuestion,
     kind:
       routing.route === "distress_helpline"

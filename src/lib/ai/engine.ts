@@ -357,6 +357,7 @@ export function buildSafeTemplateMessage(params: {
   servingsRemaining?: number;
   bedtime?: string;
   followUpQuestion?: string;
+  sleepScore?: number; // deterministic quiz score for requested result mail only
 }): { subject: string; body: string; whatsappText: string; usedClaimIds: string[] } {
   const firstName = params.name.trim().split(/\s+/)[0] || "there";
   const arch = ARCHETYPES[params.archetype] ?? ARCHETYPES.overthinker;
@@ -385,8 +386,11 @@ export function buildSafeTemplateMessage(params: {
     const body = "Thanks for sharing your night. Your check is saved for review."+(params.followUpQuestion ? " "+params.followUpQuestion : "");
     return {subject:"Your sleep check",body,whatsappText:body,usedClaimIds:[]};
   }
+  const scoreLine = params.kind === "result_email" && Number.isInteger(params.sleepScore) && params.sleepScore! >= 0 && params.sleepScore! <= 100
+    ? "Your sleep check score: " + params.sleepScore + "/100 (a quiz-based reflection, not a medical assessment)."
+    : "";
   if (params.route === "city_waitlist") {
-    const body="Your place on the city waitlist is saved. We don’t have a delivery date for your area.";
+    const body="Your place on the city waitlist is saved. We don’t have a delivery date for your area." + (scoreLine ? "\n\n" + scoreLine : "");
     return {subject:"Your city waitlist",body,whatsappText:body,usedClaimIds:[]};
   }
   if (params.kind === "night_2") {
@@ -442,10 +446,13 @@ export function buildSafeTemplateMessage(params: {
     ? `You wrote: "${snippet}${params.note.trim().length > 64 ? "…" : ""}" — thank you for telling us plainly.\n\n`
     : "";
   const followUp = params.followUpQuestion ? `\n\n${params.followUpQuestion}` : "";
+  const signupLine = scoreLine && ["founding_tester", "archetype_nurture", "launch_updates"].includes(params.route)
+    ? "Your Soo Rich concept waitlist signup is saved. Confirm your email to receive optional follow-ups.\n\n" + scoreLine + "\n\n"
+    : "";
 
   return {
     subject: `Your Soo Rich archetype: ${arch.name}`,
-    body: `Hi ${firstName},\n\n${echoLine}Your quiz matched ${arch.name} — "${arch.tagline}"\n\nSoo Rich makes taste-first evening confectionery designed for the last hour of your day. Based on what you shared, we think ${prod.name} fits best: ${prod.ritualLine}${followUp}\n\nLaunching early 2027 out of Gurugram — built honestly with our first 200 Founding testers.`,
+    body: `Hi ${firstName},\n\n${signupLine}${echoLine}Your quiz matched ${arch.name} — "${arch.tagline}"\n\nSoo Rich makes taste-first evening confectionery designed for the last hour of your day. Based on what you shared, we think ${prod.name} fits best: ${prod.ritualLine}${followUp}\n\nLaunching early 2027 out of Gurugram — built honestly with our first 200 Founding testers.`,
     whatsappText: `Hi ${firstName} — your Soo Rich result is ${arch.name}. Best first fit: ${prod.name}. ${prod.ritualLine}`,
     usedClaimIds: ["brand-1", "brand-2", "ritual-1"],
   };
@@ -464,6 +471,7 @@ export async function draftPersonalMessage(params: {
   bedtime?: string;
   servingsRemaining?: number;
   followUpQuestion?: string;
+  sleepScore?: number;
 }): Promise<{
   subject: string;
   body: string;

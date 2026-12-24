@@ -5,11 +5,12 @@ import { checkClaimsByRules, isInSleepWindow, SAFETY_FLAGS, type FlagCode } from
 import { sendEmail } from "@/lib/email/local";
 import { getAppBaseUrl } from "@/lib/utils";
 import type { SchedulerConfig } from "./scheduler-auth";
+import { validNuggetHours } from "./nugget-schedule";
 
 const ROUTES = new Set(["founding_tester", "archetype_nurture", "launch_updates"]);
-const INTERVAL = 8 * 60_000;
+const INTERVAL = 60 * 60_000;
 const DAY = 24 * 60 * 60_000;
-const MAX_PER_DAY = 2;
+const MAX_PER_DAY = 3;
 type Lead = typeof schema.leads.$inferSelect;
 type Msg = typeof schema.messages.$inferSelect;
 const tips: Readonly<Record<string,string>> = {
@@ -21,9 +22,9 @@ const tips: Readonly<Record<string,string>> = {
   im_fine: "Make a tiny pocket of time for yourself before you move on from the workday.",
 };
 const sequence = [
-  { kind: "nugget_1", delayMs: 60_000, subject: "Your evening nugget 1 of 3", body: (lead: Lead) => tips[lead.archetype] ?? "Choose one small cue that marks the end of your day." },
-  { kind: "nugget_2", delayMs: 10 * 60_000, subject: "Your evening nugget 2 of 3", body: (_lead: Lead) => "Tonight, try keeping your phone out of reach for one quiet moment. What tiny evening cue would you actually look forward to repeating?" },
-  { kind: "nugget_3", delayMs: DAY, subject: "Your evening nugget 3 of 3", body: (_lead: Lead) => "A small nightly pause, not a pill. Which little ritual felt easiest to make time for? You can share your thoughts from your journey page. Thanks for being part of this concept demo." },
+  { kind: "nugget_1", subject: "Your evening nugget 1", body: (lead: Lead) => tips[lead.archetype] ?? "Choose one small cue that marks the end of your day." },
+  { kind: "nugget_2", subject: "Your evening nugget 2", body: (_lead: Lead) => "Tonight, try keeping your phone out of reach for one quiet moment. What tiny evening cue would you actually look forward to repeating?" },
+  { kind: "nugget_3", subject: "Your evening nugget 3", body: (_lead: Lead) => "A small nightly pause, not a pill. Which little ritual felt easiest to make time for? You can share your thoughts from your journey page. Thanks for being part of this concept demo." },
 ] as const;
 function eligible(lead: Lead, owner: string) {
   return lead.email.trim().toLowerCase() === owner && !lead.isSeed && !lead.isSpam && !lead.deletedAt
@@ -61,7 +62,11 @@ export async function runScheduledNuggets({ config, now = new Date(), sender = s
   const [confirmation] = await db.select().from(schema.events).where(and(eq(schema.events.leadId,lead.id), eq(schema.events.eventType,"double_opt_in_confirmed"))).orderBy(desc(schema.events.createdAt)).limit(1);
   // No backfill to old contacts. Require the owner to confirm after the deliberate activation.
   if (!confirmation || confirmation.createdAt < config.notBefore || confirmation.createdAt > now) return summary;
-  for (const step of sequence) {
+  const hours = confirmation.detailJson.nuggetHours;
+  // Legacy auto-confirmed GET events did not record explicit consent or a schedule. Never enroll them.
+  if (!validNuggetHours(hours)) return summary;
+  const plan = sequence.slice(0,hours.length);
+  for (const [index,step] of plan.entries()) {
     const id = "auto_" + lead.id + "_" + step.kind;
     if (all.some(m => m.id===id)) continue;
     const body = step.body(lead);
@@ -70,7 +75,7 @@ export async function runScheduledNuggets({ config, now = new Date(), sender = s
       id, leadId:lead.id, channel:"email", kind:step.kind, body, subject:step.subject,
       approvalStatus:"auto_approved", deliveryStatus:"queued", deliveryNote:"Fixed owner-demo nugget · scheduled; confirmation required.",
       promptVersion:"owner-nuggets-v1", claimCheckPassed:true, claimCheckReason:"Preconfigured safe nugget; rules checked.", isSeed:false,
-      scheduledFor:new Date(confirmation.createdAt.getTime()+step.delayMs).toISOString(), sentAt:null,
+      scheduledFor:new Date(confirmation.createdAt.getTime()+hours[index]*60*60_000).toISOString(), sentAt:null,
     }).onConflictDoNothing();
     summary.queued++;
   }
@@ -86,15 +91,15 @@ export async function runScheduledNuggets({ config, now = new Date(), sender = s
   const ledgerKey="owner_demo_activation_"+createHash("sha256").update(config.notBefore.toISOString()).digest("hex");
   const [ledger]=await db.select().from(schema.systemConfig).where(eq(schema.systemConfig.key,ledgerKey));
   const attempted=(ledger?.valueJson.attempted ?? {}) as Partial<Record<string,number>>;
-  if(sequence.every(step=>Object.hasOwn(attempted,step.kind))) return {...summary,done:true};
+  if(plan.every(step=>Object.hasOwn(attempted,step.kind))) return {...summary,done:true};
   const attempts=Object.values(attempted).filter((x):x is number=>typeof x==="number" && Number.isFinite(x));
   if(attempts.filter(at=>now.getTime()-at<DAY).length >= MAX_PER_DAY
       || attempts.some(at=>now.getTime()-at<INTERVAL)) return summary;
   // Only send one step each tick, in order, even if the scheduler was asleep for days.
-  const next = sequence.map(step=>nuggets.find(m=>m.kind===step.kind)).find(m=>m?.deliveryStatus==="queued");
+  const next = plan.map(step=>nuggets.find(m=>m.kind===step.kind)).find(m=>m?.deliveryStatus==="queued");
   if(!next || next.approvalStatus!=="auto_approved" || next.channel!=="email" || !next.claimCheckPassed || !next.scheduledFor
       || !Number.isFinite(Date.parse(next.scheduledFor)) || Date.parse(next.scheduledFor)>now.getTime()) return summary;
-  const step=sequence.find(step=>step.kind===next.kind)!;
+  const step=plan.find(step=>step.kind===next.kind)!;
   if (Object.hasOwn(attempted,step.kind)) {
     await db.update(schema.messages).set({approvalStatus:"paused",deliveryStatus:"skipped_stopped",deliveryNote:"This activation already attempted this nugget; no repeat."}).where(eq(schema.messages.id,next.id));
     return summary;
@@ -112,6 +117,6 @@ export async function runScheduledNuggets({ config, now = new Date(), sender = s
   await db.update(schema.messages).set({approvalStatus:"auto_sent",deliveryStatus:outcome.deliveryStatus,deliveryNote:outcome.note,providerMessageId:outcome.providerMessageId??null}).where(eq(schema.messages.id,next.id));
   await db.insert(schema.events).values({leadId:lead.id,eventType:"automatic_nugget",actor:"system",summary:sent?"Owner-demo nugget sent.":"Owner-demo nugget attempted; no live delivery confirmed.",detailJson:{kind:next.kind,deliveryStatus:outcome.deliveryStatus}});
   summary.sent=sent?1:0;
-  summary.done=sequence.every(candidate=>candidate.kind===step.kind||Object.hasOwn(attempted,candidate.kind));
+  summary.done=plan.every(candidate=>candidate.kind===step.kind||Object.hasOwn(attempted,candidate.kind));
   return summary;
 }

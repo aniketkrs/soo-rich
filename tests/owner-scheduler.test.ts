@@ -31,8 +31,8 @@ function fakeSheet() {
   return {call,rows:()=>tables};
 }
 const owner="owner@example.org";
-const confirmedAt=new Date("2026-12-24T10:00:00.000Z");
-const config={owner,secret:"a".repeat(64),notBefore:new Date("2026-12-24T09:59:00.000Z")};
+const confirmedAt=new Date("2026-12-24T00:00:00.000Z");
+const config={owner,secret:"a".repeat(64),notBefore:new Date("2026-12-23T23:59:00.000Z")};
 const time=(mins:number)=>new Date(confirmedAt.getTime()+mins*60_000);
 function fixture(){
   vi.stubEnv("SOO_DATABASE_MODE","sheets");
@@ -49,7 +49,7 @@ function fixture(){
       emailConsent:true,doubleOptInConfirmed:true,route:"archetype_nurture",bedtime:"23:00",isSeed:false,
       archetype:"overthinker",createdAt:time(-1),...overrides,
     });
-    await currentSheetDb().insert(schema.events).values({leadId:"lead1",eventType:"double_opt_in_confirmed",summary:"Synthetic confirmation",actor:"lead",createdAt:confirmedAt});
+    await currentSheetDb().insert(schema.events).values({leadId:"lead1",eventType:"double_opt_in_confirmed",detailJson:{nuggetHours:[8,12,13]},summary:"Synthetic confirmation",actor:"lead",createdAt:confirmedAt});
     await currentSheetDb().insert(schema.messages).values({id:"manual",leadId:"lead1",channel:"email",kind:"launch_day",body:"Manual review",approvalStatus:"pending_approval",deliveryStatus:"queued"});
   });
   return {f,write,sender,seed,tick:(mins:number)=>write(()=>runScheduledNuggets({config,now:time(mins),sender})),nuggets:()=>f.rows().messages.filter(m=>String(m.kind).startsWith("nugget_"))};
@@ -89,26 +89,38 @@ describe("optional owner-only scheduler",()=>{
     try {
       await f.seed();
       expect(await f.tick(0)).toMatchObject({queued:3,attempted:0});
-      expect(f.nuggets().map(m=>m.scheduled_for).filter(Boolean)).toHaveLength(3);
-      expect(await f.tick(1)).toMatchObject({sent:1,attempted:1});
-      expect(await f.tick(2)).toMatchObject({sent:0,attempted:0});
-      expect(await f.tick(10)).toMatchObject({sent:1});
-      expect(await f.tick(11)).toMatchObject({sent:0});
-      expect(await f.tick(1440)).toMatchObject({sent:0}); // cap for rolling 24h
-      expect(await f.tick(1442)).toMatchObject({sent:1,done:true});
-      expect(await f.tick(1450)).toMatchObject({sent:0});
+      expect(f.nuggets().map(m=>m.scheduled_for).sort()).toEqual([time(480),time(720),time(780)].map(v=>v.toISOString()));
+      expect(await f.tick(479)).toMatchObject({sent:0,attempted:0});
+      expect(await f.tick(480)).toMatchObject({sent:1,attempted:1});
+      expect(await f.tick(719)).toMatchObject({sent:0,attempted:0});
+      // Simulate a late trigger for step 2; step 3 waits at least one hour.
+      expect(await f.tick(725)).toMatchObject({sent:1});
+      expect(await f.tick(780)).toMatchObject({sent:0,attempted:0});
+      expect(await f.tick(785)).toMatchObject({sent:1,done:true});
+      expect(await f.tick(786)).toMatchObject({sent:0});
       expect(f.sender).toHaveBeenCalledTimes(3);
       expect(f.nuggets().filter(m=>m.delivery_status==="sent")).toHaveLength(3);
       expect(f.f.rows().messages.find(m=>m.id==="manual")?.approval_status).toBe("pending_approval");
     } finally {vi.unstubAllEnvs();}
   },120000);
+  it("uses the two default offsets frozen by consent and does not enqueue a third",async()=>{
+    const f=fixture();
+    try{
+      await f.seed();
+      await f.write(async()=>{await currentSheetDb().update(schema.events).set({detailJson:{nuggetHours:[8,12]}}).where(eq(schema.events.leadId,"lead1"));});
+      expect(await f.tick(480)).toMatchObject({queued:2,sent:1});
+      expect(await f.tick(720)).toMatchObject({sent:1,done:true});
+      expect(await f.tick(780)).toMatchObject({sent:0,done:true});
+      expect(f.sender).toHaveBeenCalledTimes(2);
+    }finally{vi.unstubAllEnvs();}
+  },60000);
   it("STOP/opt-out stops already queued nuggets",async()=>{
     const f=fixture();
     try {
       await f.seed();
-      await f.tick(1);
-      await f.write(async()=>{await currentSheetDb().update(schema.leads).set({unsubscribedAt:time(3),marketingPaused:true,emailConsent:false}).where(eq(schema.leads.id,"lead1"));});
-      expect(await f.tick(12)).toMatchObject({skipped:2,sent:0,done:true});
+      await f.tick(480);
+      await f.write(async()=>{await currentSheetDb().update(schema.leads).set({unsubscribedAt:time(483),marketingPaused:true,emailConsent:false}).where(eq(schema.leads.id,"lead1"));});
+      expect(await f.tick(720)).toMatchObject({skipped:2,sent:0,done:true});
       expect(f.sender).toHaveBeenCalledTimes(1);
       expect(f.nuggets().filter(m=>m.delivery_status==="skipped_stopped")).toHaveLength(2);
     } finally {vi.unstubAllEnvs();}
@@ -116,12 +128,12 @@ describe("optional owner-only scheduler",()=>{
   it("never sends to an unconsented, safety-flagged, seed or non-owner lead; respects sleep window",async()=>{
     const scenarios:Array<Partial<typeof schema.leads.$inferInsert>>=[
       {email:"non-owner@example.org"}, {doubleOptInConfirmed:false}, {emailConsent:false},
-      {isSeed:true},{flagsJson:["nut_allergy"]},{needsHumanReview:true},{route:"city_waitlist"},{bedtime:"15:00"},
+      {isSeed:true},{flagsJson:["nut_allergy"]},{needsHumanReview:true},{route:"city_waitlist"},{bedtime:"13:00"},
     ];
     try {
       for(const values of scenarios){
         const f=fixture();await f.seed(values);
-        expect(await f.tick(10)).toMatchObject({attempted:0,sent:0});expect(f.sender).not.toHaveBeenCalled();
+        expect(await f.tick(480)).toMatchObject({attempted:0,sent:0});expect(f.sender).not.toHaveBeenCalled();
       }
       const f=fixture();await f.seed();
       expect(await f.write(()=>runScheduledNuggets({config:{...config,notBefore:time(1)},now:time(2),sender:f.sender}))).toMatchObject({queued:0,attempted:0});
@@ -135,9 +147,9 @@ describe("optional owner-only scheduler",()=>{
         await reserveSheetEmail(input.to,input.subject,input.text);
         throw Error("provider response uncertain");
       });
-      await expect(f.write(()=>runScheduledNuggets({config,now:time(1),sender:uncertain}))).rejects.toThrow("uncertain");
+      await expect(f.write(()=>runScheduledNuggets({config,now:time(480),sender:uncertain}))).rejects.toThrow("uncertain");
       expect(f.nuggets().find(m=>m.kind==="nugget_1")?.delivery_status).toBe("sending");
-      expect(await f.tick(2)).toMatchObject({attempted:0,sent:0});
+      expect(await f.tick(481)).toMatchObject({attempted:0,sent:0});
       expect(f.nuggets().find(m=>m.kind==="nugget_1")?.delivery_status).toBe("failed");
       expect(f.sender).not.toHaveBeenCalled();
     }finally{vi.unstubAllEnvs();}
