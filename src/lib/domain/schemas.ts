@@ -97,7 +97,8 @@ export const LeadSubmitSchema = z.object({
   }),
   referredByCode: z.string().trim().max(32).optional().nullable(),
   website: z.string().optional(), // honeypot
-  formLoadedAt: z.number().optional(), // timing anti-bot
+  formLoadedAt: z.number().optional(), // legacy client wall-clock; diagnostic only
+  formElapsedMs: z.number().min(0).max(86_400_000).optional(), // monotonic elapsed time, not wall clock
   cloudConsent:z.array(z.string().max(24)).max(5).optional(),
   demoInvite: z.string().max(64).optional(), // private fragment token; never persisted or logged
   challenge: z.string().optional(),
