@@ -213,7 +213,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
               {d.messages.slice(0, 8).map((m) => (
                 <li key={m.id} className="f-small" style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                   <span style={{ color: "var(--f-text)" }}>{KIND_WORDS[m.kind] ?? m.kind}</span>
-                  <span>{m.approvalStatus === "pending_approval" ? "Not sent yet" : m.deliveryStatus === "sent" ? "Sent by email" : m.deliveryStatus === "preview_only" ? "Demo preview, not really sent" : m.approvalStatus === "rejected" ? "Held" : m.deliveryStatus.replaceAll("_", " ")}</span>
+                  <span>{m.approvalStatus === "pending_approval" ? "Not sent yet" : m.approvalStatus === "auto_approved" && m.deliveryStatus === "queued" && m.scheduledFor ? "Auto-scheduled · " + new Date(m.scheduledFor).toLocaleString("en-IN", {timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}) + " IST" : m.deliveryStatus === "sent" ? "Sent by email" : m.deliveryStatus === "preview_only" ? "Demo preview, not really sent" : m.approvalStatus === "rejected" ? "Held" : m.deliveryStatus.replaceAll("_", " ")}</span>
                 </li>
               ))}
             </ul>

@@ -12,6 +12,17 @@ export async function proxy(request:NextRequest){
     &&request.headers.get("sec-fetch-mode")==="navigate"&&request.headers.get("sec-fetch-dest")==="document";
   // Locally only the Mac's own address is trusted (guards against DNS rebinding). On a deployment, its own host.
   const trusted=isAllowedHost(host);
+  // Exact server-only time-trigger route; it independently verifies the HMAC.
+  // No other route, browser write, founder cookie, or customer data is exposed.
+  if(trusted && request.nextUrl.pathname==="/api/internal/scheduler" && request.method==="POST"
+    && origin===null && site===null && process.env.SOO_SCHEDULER_MODE==="owner_demo"
+    && /^\d{13}$/.test(request.headers.get("x-soo-scheduler-time")||"")
+    && /^[a-f0-9]{64}$/.test(request.headers.get("x-soo-scheduler-signature")||"")){
+    const headers=new Headers(request.headers);
+    headers.delete("x-soo-founder");
+    headers.delete("cookie");
+    return NextResponse.next({request:{headers}});
+  }
   // A browser may send no Origin (or "null") on a same-origin POST because the page sets Referrer-Policy: no-referrer.
   // Sec-Fetch-Site is set by the browser itself, so a same-origin request without Origin is still safe to accept.
   const ownOrigins=["https://"+host,...(isLocalHost(host)?["http://"+host]:[])];

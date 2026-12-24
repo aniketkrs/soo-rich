@@ -39,6 +39,7 @@ export const KIND_WORDS: Record<string, string> = {
   result_email: "Welcome email", welcome_wa: "Welcome WhatsApp", launch_day: "Launch day note", night_2: "Night 2 reminder", week_1: "Week 1 check-in",
   reorder: "Reorder nudge", back_in_stock: "Back in stock note", safety_care: "Safe care note", distress_helpline: "Care note with helpline",
   stop_confirm: "Stop confirmation", founder_alert: "Founder alert", follow_up: "Follow-up question",
+  nugget_1: "Automatic nugget 1 · evening cue", nugget_2: "Automatic nugget 2 · quiet moment", nugget_3: "Automatic nugget 3 · check-in",
 };
 
 export const ROUTE_WORDS: Record<string, string> = {
