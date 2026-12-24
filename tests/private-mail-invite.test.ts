@@ -54,6 +54,30 @@ describe("bounded private mail demo link",()=>{
     expect(JSON.stringify(f.rows())).not.toContain(secret);
   }finally{vi.unstubAllEnvs();}
  },60000);
+ it("legitimate empty-note invite with future legacy timestamp delivers only transactional score; real bot signals remain blocked",async()=>{
+  for(const [k,v] of Object.entries(env))vi.stubEnv(k,v);vi.stubEnv("NODE_ENV","production");
+  try{
+   const f=fixture(),base={name:"Synthetic short note",email:"short-note@example.org",city:"Gurugram",pincode:"122001",bedtime:"23:00",emailConsent:true,whatsappOptIn:false,openAnswer:"",quizAnswers:{last_hour:"racing_thoughts",wake_up:"fine_but_late",wind_down_taste:"fudge",consistency:"sometimes",screen_cutoff:"30m_before"},cloudConsent:[],demoInvite:secret};
+   await f.write(()=>processLeadSubmission({...base,formLoadedAt:Date.now()+300000},{origin:"https://soo-rich.vercel.app",ip:"test-legacy-clock"}));
+   const saved=f.rows().leads.find(r=>r.email===base.email)!;
+   expect(saved.route).toBe("human_review");
+   expect(saved.is_spam).toBe(false);
+   expect(saved.marketing_paused).toBe(true);
+   expect(f.attempts).toHaveLength(1);
+   expect(f.attempts[0].subject).toBe("Your sleep check");
+   expect(String(f.attempts[0].text)).toContain("55/100");
+   expect(String(f.attempts[0].text)).not.toContain("/confirm/");
+   expect(f.rows().messages.filter(r=>r.lead_id===saved.id&&r.kind==="launch_day")).toHaveLength(0);
+   await f.write(()=>processLeadSubmission({...base,email:"bot@example.org",website:"filled-trap",formElapsedMs:5000},{origin:"https://soo-rich.vercel.app",ip:"test-bot"}));
+   expect(f.attempts).toHaveLength(1);
+   const blocked=f.rows().leads.find(r=>r.email==="bot@example.org")!;
+   expect(blocked.route).toBe("blocked_spam");
+   expect(f.rows().audit_logs.find(r=>r.lead_id===blocked.id)?.output_json).toMatchObject({antiAbuseReasons:["honeypot_nonempty"]});
+   await f.write(()=>processLeadSubmission({...base,email:"instant@example.org",formElapsedMs:25},{origin:"https://soo-rich.vercel.app",ip:"test-instant"}));
+   expect(f.rows().leads.find(r=>r.email==="instant@example.org")?.route).toBe("blocked_spam");
+   expect(f.attempts).toHaveLength(1);
+  }finally{vi.unstubAllEnvs();}
+ },60000);
  it("limits unique recipients per IP and activation, and rejects unconsented records",async()=>{
   for(const [k,v] of Object.entries(env))vi.stubEnv(k,v);
   try{

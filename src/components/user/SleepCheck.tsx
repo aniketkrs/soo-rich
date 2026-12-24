@@ -34,13 +34,12 @@ export function SleepCheck() {
   const submitting = useRef(false);
   const [challenge, setChallenge] = useState<{ id: string; q: string } | null>(null);
   const [solution, setSolution] = useState("");
-  const [honey, setHoney] = useState("");
-  const loadedAt = useRef(0);
+  const loadedAt = useRef<number|null>(null);
   const demoInvite = useRef<string|undefined>(undefined);
   const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadedAt.current=Date.now();
+    loadedAt.current=performance.now();
     const hash=new URLSearchParams(window.location.hash.slice(1));
     const token=hash.get("demo");
     if(token){
@@ -93,8 +92,8 @@ export function SleepCheck() {
           quizAnswers: answers,
           cloudConsent: gatewayOn && aiOk ? ["gateway"] : [],
           referredByCode: ref || null,
-          website: honey,
-          formLoadedAt: loadedAt.current,
+          website: "", // no editable/autofillable trap; API still rejects a nonempty value
+          formElapsedMs: loadedAt.current===null?undefined:Math.min(86_400_000,Math.max(0,performance.now()-loadedAt.current)),
           demoInvite: demoInvite.current,
           challenge: challenge?.id,
           solution,
@@ -200,7 +199,6 @@ export function SleepCheck() {
           <div className="u-stack" style={{ marginTop: 20, gap: 12 }}>
             <div className="u-field"><label htmlFor="fn">First name</label><input id="fn" autoComplete="given-name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Mira" /></div>
             <div className="u-field"><label htmlFor="em">Email</label><input id="em" type="email" inputMode="email" autoComplete="email" maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mira@example.com" /></div>
-            <input aria-hidden="true" tabIndex={-1} autoComplete="off" value={honey} onChange={(e) => setHoney(e.target.value)} style={{ position: "absolute", left: -9999, width: 1, height: 1 }} />
             <label className="u-check">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>Yes, email me my result tonight, then a few short notes about my ritual and the launch. I can stop anytime.</span>
