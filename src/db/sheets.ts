@@ -147,13 +147,21 @@ export async function reserveSheetEmail(to:string,subject:string,text:string):Pr
 }
 
 /** Owner MailApp only: the already committed email fence and live lease are verified by GAS. Never retry this action. */
-export async function sendSheetOwnerDemoEmail(input:{to:string;subject:string;text:string}):Promise<boolean>{
+export async function sendSheetOwnerDemoEmail(input:{to:string;subject:string;text:string;activationId?:string}):Promise<boolean>{
   if(!sheetsEnabled())return false;
   const ctx=requests.getStore(),call=transportCtx.getStore();
   if(!ctx?.write||!ctx.snapshot.token||!call)throw Error("Owner mail requires a shared write lease.");
   const attemptId=createHash("sha256").update(JSON.stringify([input.to.toLowerCase(),input.subject,input.text])).digest("hex");
   const key="mail_fence_"+attemptId;
   if(!ctx.snapshot.tables.system_config.some(row=>row.key===key))throw Error("Owner mail requires durable reservation.");
-  const response=await call({action:"send_owner_demo_email",token:ctx.snapshot.token,revision:ctx.snapshot.revision,attemptId,to:input.to,subject:input.subject,text:input.text});
+  if(input.activationId){
+    const token=/https:\/\/soo-rich\.vercel\.app\/result\/([A-Za-z0-9_-]{16,80})/.exec(input.text)?.[1];
+    const lead=ctx.snapshot.tables.leads.find(r=>r.public_token===token&&r.email===input.to);
+    const recipientHash=createHash("sha256").update(input.to).digest("hex");
+    const grant=lead&&ctx.snapshot.tables.system_config.find(r=>r.key==="mail_demo_grant_"+lead.id)?.value_json as Record<string,unknown>|undefined;
+    if(!grant||grant.activation_id!==input.activationId||grant.recipient_hash!==recipientHash)throw Error("Private demo grant missing.");
+  }
+
+  const response=await call({action:"send_owner_demo_email",token:ctx.snapshot.token,revision:ctx.snapshot.revision,attemptId,to:input.to,subject:input.subject,text:input.text,activationId:input.activationId});
   return response.ok===true&&response.accepted===true;
 }

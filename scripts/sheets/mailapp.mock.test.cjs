@@ -39,23 +39,39 @@ let snap=call({action:'read'});snap.tables.leads[0].double_opt_in_confirmed=true
 assert.equal(call({action:'commit',token:ac.token,revision:1,commitId:crypto.randomUUID(),tables:snap.tables}).revision,2);
 fail=true;const n={...req(subjects[2]),revision:2};assert.equal(call(n).code,'mail_send_uncertain');assert.equal(calls.length,3);assert.equal(call(n).code,'mail_already_reserved');assert.equal(calls.length,3);
 assert.deepEqual(logs,['Soo Rich owner MailApp failure: mail_send_uncertain']);
-props.set('mail_day_20261224','8');const n2={...req(subjects[3]),revision:2};assert.equal(call(n2).code,'mail_quota');assert.equal(calls.length,3);
-// Optional second consented recipient: only their own normal scorecard,
- // never the owner's retry or any automated nugget.
- props.set('SOO_MAILAPP_ALLOWED_EMAILS',owner+',founder@example.org');
+props.set('mail_day_20261224','15');const n2={...req(subjects[3]),revision:2};assert.equal(call(n2).code,'mail_quota');assert.equal(calls.length,3);
+// A private dynamic recipient is enabled only after activation + a durable
+ // grant from the app's private, consented signup gate.
+ const activation='synthetic-demo-activation-1';
+ props.set('SOO_MAILAPP_ACTIVATION_ID',activation);
  props.set('mail_day_20261224','3');fail=false;
  const ftoken='qrstuvwxyzabcdef',founder='founder@example.org';
  const fbody=body.replaceAll(publicToken,ftoken),fsubject='Your Soo Rich archetype: Founder';
- let s2=call({action:'read'});s2.tables.leads.push({id:'lead2',public_token:ftoken,email:founder,email_consent:true,double_opt_in_confirmed:true,is_seed:false,is_spam:false,route:'archetype_nurture'});
- s2.tables.system_config.push({key:'mail_fence_'+digest(founder,fsubject,fbody),value_json:{reserved:true}});
+ const secondSubject='Your sleep check',tToken='zyxwvutsrqponmlk',third='third@example.org',tBody=body.replaceAll(publicToken,tToken);
+ const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+ let s2=call({action:'read'});
+ s2.tables.leads.push({id:'lead2',public_token:ftoken,email:founder,email_consent:true,double_opt_in_confirmed:true,is_seed:false,is_spam:false,route:'archetype_nurture'});
+ s2.tables.leads.push({id:'lead3',public_token:tToken,email:third,email_consent:true,is_seed:false,is_spam:false,route:'archetype_nurture'});
+ for(const [a,b,c] of [[founder,fsubject,fbody],[founder,secondSubject,fbody],[third,fsubject,tBody]])
+   s2.tables.system_config.push({key:'mail_fence_'+digest(a,b,c),value_json:{reserved:true}});
  assert.equal(call({action:'commit',token:ac.token,revision:2,commitId:crypto.randomUUID(),tables:s2.tables}).revision,3);
- const fr={...req(fsubject,fbody,founder),revision:3};
+ const fr={...req(fsubject,fbody,founder),revision:3,activationId:activation};
+ assert.equal(call({...fr,activationId:'fake'}).code,'mail_activation_required');
+ assert.equal(call(fr).code,'mail_private_demo_required');
  assert.equal(call({...req(subjects[1],fbody,founder),revision:3}).code,'mail_owner_only');
  assert.equal(call({...req(subjects[2],fbody,founder),revision:3}).code,'mail_owner_only');
  assert.equal(call({...fr,text:body,attemptId:digest(founder,fsubject,body)}).code,'mail_owner_only');
- props.set('SOO_MAILAPP_ALLOWED_EMAILS',owner+',founder@example.org,third@example.org');assert.equal(call(fr).code,'mail_owner_only');
- props.set('SOO_MAILAPP_ALLOWED_EMAILS',owner+',founder@example.org');
- assert.deepEqual(call(fr),{ok:true,accepted:true});assert.equal(calls.length,4);assert.equal(calls[3].to,founder);
- assert.equal(call(fr).code,'mail_already_reserved');assert.equal(calls.length,4);
+ assert.equal(call({...fr,to:'founder@example.org,third@example.org'}).code,'mail_invalid');
+ s2=call({action:'read'});
+ s2.tables.system_config.push({key:'mail_demo_grant_lead2',value_json:{activation_id:activation,recipient_hash:hash(founder)}});
+ s2.tables.system_config.push({key:'mail_demo_grant_lead3',value_json:{activation_id:activation,recipient_hash:hash(third)}});
+ assert.equal(call({action:'commit',token:ac.token,revision:3,commitId:crypto.randomUUID(),tables:s2.tables}).revision,4);
+ assert.deepEqual(call({...fr,revision:4}),{ok:true,accepted:true});assert.equal(calls.length,4);assert.equal(calls[3].to,founder);
+ assert.equal(call({...fr,revision:4}).code,'mail_already_reserved');assert.equal(calls.length,4);
+ const repeat={...req(secondSubject,fbody,founder),revision:4,activationId:activation};
+ assert.equal(call(repeat).code,'mail_recipient_already_reserved');assert.equal(calls.length,4);
+ props.set('mail_activation_count_'+hash(activation),'10');
+ const tr={...req(fsubject,tBody,third),revision:4,activationId:activation};
+ assert.equal(call(tr).code,'mail_activation_quota');assert.equal(calls.length,4);
  assert.equal(call({action:'release',token:ac.token}).ok,true);
-console.log('PASS signed owner-only provider: UTF-8 digest/fence/live revision, canonical links, no arbitrary recipient/subject, prior failed result retry only, consent gating, persistent at-most-once marker, uncertain failure redaction and quota.');
+console.log('PASS signed owner-only provider: UTF-8 digest/fence/live revision, canonical links, no arbitrary recipient/subject, prior failed result retry only, private dynamic consent/grant/activation, one per recipient/cap10, persistent at-most-once marker, uncertain failure redaction and quota.');

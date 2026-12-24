@@ -8,6 +8,7 @@ export interface SendEmailInput {
   html?: string;
   unsubscribeUrl?: string;
   confirmUrl?: string;
+  demoActivationId?: string; // internal-only; never copied from public request
 }
 
 export interface SendEmailResult {
@@ -129,13 +130,18 @@ function allowed(to: string) {
 export async function sendEmail(input: SendEmailInput & { journeyUrl?: string }): Promise<SendEmailResult> {
   if (!realEmailOn()) return saveEmailPreview(input);
   if (sheetsEnabled() && !(process.env.EMAIL_ALLOWLIST || "").trim()) return { deliveryStatus: "preview_only", note: "Shared sheet demo requires an explicit email allowlist." };
-  if (!allowed(input.to)) return { deliveryStatus: "preview_only", note: "Address not on EMAIL_ALLOWLIST. Preview saved only." };
   const ownerMode=process.env.SOO_EMAIL_MODE==="apps_script_owner";
-  if(ownerMode && (!permittedMailAppRecipient(input.to,input.subject)||!allowedOwnerMailContent(input.subject,input.text)))return {deliveryStatus:"preview_only",note:"MailApp demo permits only explicitly listed transactional results and owner nuggets."};
+  const activation=process.env.SOO_MAILAPP_ACTIVATION_ID||"";
+  const ordinaryResult=/^(?:Your Soo Rich archetype: [^\r\n]{1,100}|Your city waitlist|Your sleep check)$/.test(input.subject);
+  const dynamic=ownerMode&&!!activation&&ordinaryResult;
+  const inviteVerified=dynamic&&input.demoActivationId===activation;
+  if(dynamic&&!inviteVerified)return {deliveryStatus:"preview_only",note:"Private demo invitation not validated or limit reached. Preview only."};
+  if(!inviteVerified&&!allowed(input.to))return {deliveryStatus:"preview_only",note:"Address not on EMAIL_ALLOWLIST. Preview saved only."};
+  if(ownerMode && ((!inviteVerified&&!permittedMailAppRecipient(input.to,input.subject))||!allowedOwnerMailContent(input.subject,input.text)))return {deliveryStatus:"preview_only",note:"MailApp demo permits only explicitly listed transactional results and owner nuggets."};
   if (!(await reserveSheetEmail(ownerMode?input.to.trim().toLowerCase():input.to,input.subject,input.text))) return {deliveryStatus:"preview_only",note:"Identical email already reserved; no duplicate send."};
   if(ownerMode){
     try {
-      const accepted=await sendSheetOwnerDemoEmail({to:input.to.trim().toLowerCase(),subject:input.subject,text:input.text});
+      const accepted=await sendSheetOwnerDemoEmail({to:input.to.trim().toLowerCase(),subject:input.subject,text:input.text,activationId:inviteVerified?activation:undefined});
       return accepted?{deliveryStatus:"sent",note:"Accepted by Google MailApp (owner demo); inbox receipt not verified."}:{deliveryStatus:"preview_only",note:"MailApp did not confirm acceptance; no automatic retry."};
     } catch {
       return {deliveryStatus:"preview_only",note:"MailApp acceptance uncertain; no automatic retry."};

@@ -41,6 +41,7 @@ import {
 } from "@/lib/ai/engine";
 import { embedTextIfLive, getActiveAiProviderLabel, isLiveAiAvailable } from "@/lib/ai/sdk-adapter";
 import { sendEmail } from "@/lib/email/local";
+import { verifiedDemoInvite, grantPrivateDemoResult } from "@/lib/services/private-mail-demo";
 import { buildClickToChatUrl, getWhatsAppConfig, sendWhatsAppMessage } from "@/lib/whatsapp";
 import { sendFounderAlert } from "@/lib/alerts";
 import { getAppBaseUrl } from "@/lib/utils";
@@ -422,8 +423,16 @@ export async function processLeadSubmission(
   const waUrl = cleanPhone && input.whatsappOptIn ? buildClickToChatUrl(cleanPhone, draft.whatsappText) : null;
 
   if (!existing?.unsubscribedAt && !allFlags.includes("stop_request") && routing.route !== "blocked_abuse" && routing.route !== "blocked_spam") {
+    // Private invite grants are computed server-side, never copied from user input to the Sheet or email.
+    const verifiedInvite=verifiedDemoInvite(input.demoInvite);
+    let demoActivationId:string|undefined;
+    if(verifiedInvite&&input.emailConsent){
+      const [savedLead]=await db.select().from(schema.leads).where(eq(schema.leads.id,leadId)).limit(1);
+      if(savedLead&&await grantPrivateDemoResult(verifiedInvite,savedLead,meta.ip||"unknown"))demoActivationId=verifiedInvite.id;
+    }
     const emailRes = input.emailConsent
       ? await sendEmail({
+          demoActivationId,
           journeyUrl,
           to: cleanEmail,
           subject: draft.subject,
@@ -996,6 +1005,7 @@ export async function deleteLeadDataDPDP(leadId: string) {
     for(const table of [schema.messages,schema.replies,schema.events,schema.auditLogs]) await tx.delete(table).where(eq(table.leadId,leadId));
     await tx.delete(schema.systemConfig).where(eq(schema.systemConfig.key,"last_digest"));
     await tx.delete(schema.systemConfig).where(eq(schema.systemConfig.key,"consent_"+leadId));
+    await tx.delete(schema.systemConfig).where(eq(schema.systemConfig.key,"mail_demo_grant_"+leadId));
     await tx.update(schema.leads).set({referredByLeadId:null}).where(eq(schema.leads.referredByLeadId,leadId));
     await tx.delete(schema.leads).where(eq(schema.leads.id,leadId));
     await tx.insert(schema.auditLogs).values({id:makeId("aud"),action:"dpdp_data_deleted",actor:"lead",inputSummary:"Profile erased",outputJson:{deleted:true}});

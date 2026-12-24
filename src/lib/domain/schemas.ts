@@ -99,6 +99,7 @@ export const LeadSubmitSchema = z.object({
   website: z.string().optional(), // honeypot
   formLoadedAt: z.number().optional(), // timing anti-bot
   cloudConsent:z.array(z.string().max(24)).max(5).optional(),
+  demoInvite: z.string().max(64).optional(), // private fragment token; never persisted or logged
   challenge: z.string().optional(),
   solution: z.string().optional(),
 });

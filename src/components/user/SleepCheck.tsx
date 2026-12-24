@@ -31,9 +31,19 @@ export function SleepCheck() {
   const [solution, setSolution] = useState("");
   const [honey, setHoney] = useState("");
   const loadedAt = useRef(0);
+  const demoInvite = useRef<string|undefined>(undefined);
   const top = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { loadedAt.current = Date.now(); }, []);
+  useEffect(() => {
+    loadedAt.current=Date.now();
+    const hash=new URLSearchParams(window.location.hash.slice(1));
+    const token=hash.get("demo");
+    if(token){
+      if(/^[a-f0-9]{64}$/.test(token))demoInvite.current=token;
+      // Secret is fragment-only, never sent in navigation/referrers or appended to result links.
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+    }
+  }, []);
   useEffect(() => {
     // Offer the AI permission box only when the AI helper is actually switched on.
     fetch("/api/connections", { cache: "no-store" })
@@ -77,6 +87,7 @@ export function SleepCheck() {
           referredByCode: ref || null,
           website: honey,
           formLoadedAt: loadedAt.current,
+          demoInvite: demoInvite.current,
           challenge: challenge?.id,
           solution,
         }),
