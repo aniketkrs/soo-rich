@@ -39,6 +39,16 @@ describe("signup, save, then send", () => {
     expect(message.sent_at).not.toBeNull();
   }, 60_000);
 
+  it("counts the finished quiz in the signup's own save, once", async () => {
+    const sheet = fakeSheet();
+    const completions = () => (sheet.rows().system_config.find((row) => row.key === "quiz_stats")!.value_json as { completions: number }).completions;
+    await sheet.write(() => submitLikeThePage({ email: "before@example.org" }));
+    const before = completions();
+    await sheet.write(() => submitLikeThePage({ email: "finished@example.org", quizFinished: true }));
+    expect(completions()).toBe(before + 1);
+    expect(sheet.actions.filter((action) => action === "acquire")).toHaveLength(2); // one lock per signup
+  }, 60_000);
+
   it("a second submission updates the same person and does not send again", async () => {
     const sheet = fakeSheet();
     let again: Me | null = null;

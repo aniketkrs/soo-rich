@@ -88,6 +88,15 @@ export async function getSystemThresholds(): Promise<ThresholdConfig & { history
   };
 }
 
+/** Counts one finished quiz. The caller holds the write lease. */
+export async function countQuizCompletion() {
+  const db = await dbWithSeed();
+  await db
+    .update(schema.systemConfig)
+    .set({ valueJson: sql`jsonb_build_object('completions',(value_json->>'completions')::int+1)` })
+    .where(eq(schema.systemConfig.key, "quiz_stats"));
+}
+
 export async function getStockState(): Promise<Record<string, boolean>> {
   const db = await dbWithSeed();
   const [row] = await db
