@@ -5,9 +5,10 @@ import { Circle, CircleCheck, Moon } from "lucide-react";
 import { UI_QUESTIONS, toBackendAnswers } from "@/lib/ui/questions";
 import { personalLine, quoteOf, ritualFor } from "@/lib/ui/ritual";
 import { scoreQuiz } from "@/lib/domain/rules";
-import { Brand, Credit, QuietMoon, Ripples, TopBar, UserScreen } from "./UserBits";
+import { Brand, Credit, Ripples, ScoreMoon, TopBar, UserScreen } from "./UserBits";
 import { ResultCardView, SharePreview } from "./ResultCard";
 import { savePhoneCopy } from "@/lib/ui/phone-copy";
+import { rememberSavedScore } from "@/lib/ui/score-handoff";
 
 type View = "home" | "q" | "words" | "contact" | "saving" | "error" | "private" | "share";
 const TOTAL = 7;
@@ -27,6 +28,10 @@ export function SleepCheck() {
   const [aiOk, setAiOk] = useState(false);
   const [gatewayOn, setGatewayOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savePhase, setSavePhase] = useState<"pending" | "saved">("pending");
+  const [confirmedScore, setConfirmedScore] = useState<number | null>(null);
+  const [saveUncertain, setSaveUncertain] = useState(false);
+  const submitting = useRef(false);
   const [challenge, setChallenge] = useState<{ id: string; q: string } | null>(null);
   const [solution, setSolution] = useState("");
   const [honey, setHoney] = useState("");
@@ -67,10 +72,13 @@ export function SleepCheck() {
   }
 
   async function submit() {
+    if (submitting.current) return;
     setError(null);
     if (!willSave) { setView("private"); return; }
+    submitting.current = true;
+    setSavePhase("pending");
+    setConfirmedScore(null);
     setView("saving");
-    const started = Date.now();
     try {
       const res = await fetch("/api/leads", {
         method: "POST",
@@ -93,19 +101,31 @@ export function SleepCheck() {
         }),
       });
       const json = await res.json().catch(() => ({}));
-      const wait = Math.max(0, 1200 - (Date.now() - started));
-      await new Promise((r) => setTimeout(r, wait));
       if (!res.ok) {
+        // A network/5xx failure can occur after a durable write. Do not
+        // claim the profile/email was absent or automatically retry.
+        setSaveUncertain(res.status >= 500);
         if (json.challenge) setChallenge({ id: json.challenge, q: json.error });
         setError(json.error || "We couldn’t save your card just now.");
         setView(json.challenge ? "contact" : "error");
         return;
       }
+      if (typeof json.publicToken !== "string" || !/^[A-Za-z0-9_-]{16,80}$/.test(json.publicToken)) throw new Error("Result response was incomplete.");
+      // 201 arrives only after the server finishes the original durable
+      // write. Show its exact score during navigation; never persist a new
+      // copy of the result or token in local/session storage.
+      rememberSavedScore(json.publicToken, json.me?.sleepScore);
+      if (typeof json.me?.sleepScore === "number" && Number.isInteger(json.me.sleepScore) && json.me.sleepScore >= 0 && json.me.sleepScore <= 100) setConfirmedScore(json.me.sleepScore);
       if (json.me?.temporary) savePhoneCopy(json.publicToken, json.me);
+      setSavePhase("saved");
+      setSaveUncertain(false);
       router.push(`/result/${json.publicToken}?welcome=1`);
     } catch {
+      setSaveUncertain(true);
       setError(null);
       setView("error");
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -207,12 +227,13 @@ export function SleepCheck() {
 
   if (view === "saving")
     return (
-      <UserScreen label="Getting your card ready">
+      <UserScreen label="Your sleep score">
         <div className="u-top"><Brand /></div>
         <div className="u-state" role="status" aria-live="polite">
-          <QuietMoon pulse />
-          <h1 className="u-h1">One quiet moment…</h1>
-          <p className="u-sub">We’re getting your sleep card ready.</p>
+          <h1 className="u-h2">Your sleep score</h1>
+          <ScoreMoon score={confirmedScore ?? score} />
+          <p className="u-sub">{savePhase === "saved" ? "Your result is saved. Opening your sleep card…" : "Your score is ready. We’re saving your result and preparing the email you requested."}</p>
+          <p className="u-note">Keep this page open for a moment.</p>
         </div>
       </UserScreen>
     );
@@ -222,12 +243,12 @@ export function SleepCheck() {
       <UserScreen label="Could not save">
         <div className="u-top"><Brand /></div>
         <div className="u-state" role="alert">
-          <QuietMoon />
-          <h1 className="u-h1">Let’s try again.</h1>
-          <p className="u-sub">Your answers are still here. We couldn’t save your card just now.</p>
+          <h1 className="u-h2">Your sleep score</h1>
+          <ScoreMoon score={score} />
+          <p className="u-sub">{saveUncertain ? "We couldn’t confirm your save. Your result may already be saved; check your inbox before trying again." : (error || "Your answers are still here. We couldn’t save your card just now.")}</p>
         </div>
         <button className="u-btn gold" onClick={submit}>Try again</button>
-        <button className="u-link" style={{ marginTop: 8 }} onClick={() => setView("private")}>See my result without saving</button>
+        <button className="u-link" style={{ marginTop: 8 }} onClick={() => setView("private")}>{saveUncertain ? "View my local result" : "See my result without saving"}</button>
       </UserScreen>
     );
 
@@ -241,9 +262,9 @@ export function SleepCheck() {
       line={line}
       quote={quoteOf(words)}
       ritual={ritual}
-      saved="private"
+      saved={saveUncertain ? "unconfirmed" : "private"}
       onShare={() => setView("share")}
-      onContinue={() => { setView("home"); setPicked({}); setQi(0); setWords(""); }}
+      onContinue={() => { setView("home"); setPicked({}); setQi(0); setWords(""); setSaveUncertain(false); }}
       continueLabel="Done"
     />
   );

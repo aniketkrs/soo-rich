@@ -31,7 +31,7 @@ export async function buildMe(db: AppDb, lead: Lead) {
     helplines: care ? INDIA_HELPLINES : [],
     stage: lead.journeyStage,
     night2Ready: ["night_2", "week_1", "reorder"].includes(lead.journeyStage),
-    welcome: welcome ? { subject: welcome.subject, body: welcome.body, id: welcome.id } : null,
+    welcome: welcome ? { subject: welcome.subject, body: welcome.body, id: welcome.id, delivery: welcome.deliveryStatus === "sent" ? "accepted" : "unconfirmed" } : null,
     night2: night2 ? { subject: night2.subject, body: night2.body, id: night2.id } : null,
     lastReply: reps[0] ? { text: reps[0].text, at: reps[0].createdAt.toISOString() } : null,
     createdAt: lead.createdAt.toISOString(),
