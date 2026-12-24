@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import * as schema from "./schema";
 import { BOOTSTRAP_SQL_STATEMENTS } from "./bootstrap-sql";
+import { currentSheetDb, sheetsEnabled } from "./sheets";
 import { isDeployed } from "@/lib/deploy";
 
 export type AppDb = PgliteDatabase<typeof schema>;
@@ -18,13 +19,13 @@ type GlobalDbState = {
 const g = globalThis as typeof globalThis & { __soorichDb?: GlobalDbState };
 if (!g.__soorichDb) g.__soorichDb = {};
 
-export function getDbBackend(): "pglite" {
-  return "pglite";
+export function getDbBackend(): "pglite" | "sheets" {
+  return sheetsEnabled() ? "sheets" : "pglite";
 }
 
 /** True when data does not outlive the server copy: tests, and any deployment (its disk is temporary). */
 export function usesTemporaryStorage(): boolean {
-  return process.env.NODE_ENV === "test" || isDeployed();
+  return !sheetsEnabled() && (process.env.NODE_ENV === "test" || isDeployed());
 }
 
 function initDb(): AppDb {
@@ -48,10 +49,11 @@ function initDb(): AppDb {
 }
 
 export function getDb(): AppDb {
-  return initDb();
+  return sheetsEnabled() ? currentSheetDb() : initDb();
 }
 
 export async function ensureDbReady(): Promise<AppDb> {
+  if (sheetsEnabled()) return currentSheetDb();
   const state = g.__soorichDb!;
   const db = initDb();
   if (!state.readyPromise) {

@@ -1,3 +1,4 @@
+import { withSheetScope } from "@/db/sheets";
 import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -5,7 +6,7 @@ import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default async function ConfirmOptInPage({
+async function ConfirmOptInPage({
   params,
 }: {
   params: Promise<{ token: string }>;
@@ -53,3 +54,5 @@ export default async function ConfirmOptInPage({
     </UserScreen>
   );
 }
+
+export default async function ConfirmOptInPagePage(props: Parameters<typeof ConfirmOptInPage>[0]) { return withSheetScope({write:true}, () => ConfirmOptInPage(props)); }

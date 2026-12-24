@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -5,7 +6,7 @@ import { getSystemThresholds } from "@/lib/services/pipeline";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as { foundingMinScore?: number; nurtureMinScore?: number };
     const nextFounding = Math.max(45, Math.min(90, Math.round(Number(body.foundingMinScore ?? 70))));
@@ -59,3 +60,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Failed to update thresholds" }, { status: 500 });
   }
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

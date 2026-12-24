@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -6,7 +7,7 @@ import { processLeadReply } from "@/lib/services/pipeline";
 export const dynamic = "force-dynamic";
 
 // A person's Night 2 check-in. The reply is tagged by the same pipeline the founder sees.
-export async function POST(request: Request, context: { params: Promise<{ token: string }> }) {
+async function handlePOST(request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
   const body = (await request.json().catch(() => ({}))) as { text?: string };
   const text = (body.text ?? "").trim().slice(0, 2000);
@@ -24,3 +25,5 @@ export async function POST(request: Request, context: { params: Promise<{ token:
     care: after?.route === "distress_helpline",
   });
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

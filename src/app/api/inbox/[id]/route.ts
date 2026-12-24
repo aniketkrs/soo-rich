@@ -1,9 +1,10 @@
+import { withSheetRoute } from "@/db/sheets";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import { buildSooRichEmailHtml } from "@/lib/email/local";
 import { getAppBaseUrl } from "@/lib/utils";
 
-export async function GET(req: Request, {params}: {params:Promise<{id:string}>}) {
+async function handleGET(req: Request, {params}: {params:Promise<{id:string}>}) {
   const db=await ensureDbReady();
   const [msg]=await db.select().from(schema.messages).where(eq(schema.messages.id,(await params).id));
   if(!msg || !["preview_only","sent"].includes(msg.deliveryStatus) || msg.approvalStatus==="pending_approval")return new Response(null,{status:404});
@@ -17,3 +18,5 @@ export async function GET(req: Request, {params}: {params:Promise<{id:string}>})
   });
   return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'","Cache-Control":"private, no-store"}});
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }

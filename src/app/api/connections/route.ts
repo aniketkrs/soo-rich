@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import {z} from "zod";
 import {connect,disconnect,routeJobs,signIn,view} from "@/lib/ai/cloud";
 import {providers,jobs} from "@/lib/ai/providers";
@@ -15,11 +16,11 @@ function result(data:object,status=200){
  return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 }
 // People taking the sleep check only need to know which AI services the plan may use (for the consent box).
-export async function GET(req:Request){
+async function handleGET(req:Request){
   const v=await view();
   return result(req.headers.get("x-soo-founder")==="1"?v:{plan:v.plan});
 }
-export async function POST(req:Request){
+async function handlePOST(req:Request){
   const host=req.headers.get("host");
   if(isDeployed())return result({error:"On a deployment, AI keys come from its environment variables (AI_GATEWAY_API_KEY, AI_GATEWAY_MODEL)."},403);
   if(!(LOCAL_HOSTS as readonly string[]).includes(host||"")||!(req.headers.get("origin")==="http://"+host||(["null",null].includes(req.headers.get("origin"))&&req.headers.get("sec-fetch-site")==="same-origin"))||req.headers.get("x-soo-settings")!=="1"||!req.headers.get("content-type")?.startsWith("application/json"))return result({error:"Use the local Connections screen."},403);
@@ -37,3 +38,7 @@ export async function POST(req:Request){
     return result({error:budget?"Daily request or budget limit reached. Local mode is available.":input.action==="login"?"Sign-in did not finish. Run the sign-in command in Terminal, then test your connection.":"Connection failed. Check the account, key, model access and network. Your previous settings are unchanged."},400);
   }
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

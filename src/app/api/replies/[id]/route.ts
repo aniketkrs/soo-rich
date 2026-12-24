@@ -1,10 +1,11 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(
+async function handlePATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -41,3 +42,5 @@ export async function PATCH(
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
+
+export async function PATCH(...args: Parameters<typeof handlePATCH>) { return withSheetRoute(true, () => handlePATCH(...args)); }

@@ -1,6 +1,7 @@
+import { withSheetRoute } from "@/db/sheets";
 import {ensureDbReady,schema} from "@/db";
 import {eq} from "drizzle-orm";
-export async function POST(_:Request,{params}:{params:Promise<{id:string}>}) {
+async function handlePOST(_:Request,{params}:{params:Promise<{id:string}>}) {
  const db=await ensureDbReady();
  const [m]=await db.select().from(schema.messages).where(eq(schema.messages.id,(await params).id));
  if(!m || m.deliveryStatus!=="preview_only")return new Response(null,{status:404});
@@ -11,3 +12,5 @@ export async function POST(_:Request,{params}:{params:Promise<{id:string}>}) {
  }
  return Response.json({ok:true});
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

@@ -1,3 +1,4 @@
+import { withSheetScope } from "@/db/sheets";
 import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -5,7 +6,7 @@ import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default async function UnsubscribePage({
+async function UnsubscribePage({
   params,
 }: {
   params: Promise<{ token: string }>;
@@ -59,3 +60,5 @@ export default async function UnsubscribePage({
     </UserScreen>
   );
 }
+
+export default async function UnsubscribePagePage(props: Parameters<typeof UnsubscribePage>[0]) { return withSheetScope({write:true}, () => UnsubscribePage(props)); }

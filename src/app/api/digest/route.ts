@@ -1,9 +1,10 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { buildWeeklyDigest } from "@/lib/services/pipeline";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGET() {
   try {
     const digest = await buildWeeklyDigest(false);
     return NextResponse.json(digest);
@@ -13,7 +14,7 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+async function handlePOST() {
   try {
     const digest = await buildWeeklyDigest(true);
     return NextResponse.json(digest);
@@ -22,3 +23,7 @@ export async function POST() {
     return NextResponse.json({ error: "Failed to regenerate digest" }, { status: 500 });
   }
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(true, () => handleGET(...args)); }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import {chosen,modelLabel} from "@/lib/ai/cloud";
 import { NextResponse } from "next/server";
 import {
@@ -15,7 +16,7 @@ import type { ArchetypeId } from "@/lib/domain/catalog";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as {
       text?: string;
@@ -80,3 +81,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Playground test failed" }, { status: 500 });
   }
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

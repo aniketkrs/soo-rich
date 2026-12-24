@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import {chosen,modelLabel} from "@/lib/ai/cloud";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { ensureDbReady, schema } from "@/db";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as { promptId: string; rollback?: boolean };
     const db = await ensureDbReady();
@@ -66,3 +67,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Activation failed" }, { status: 500 });
   }
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }
