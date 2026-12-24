@@ -88,7 +88,8 @@ export function isPublicPath(pathname: string, method: string): boolean {
   if (PUBLIC_PAGES.some((r) => r.test(pathname))) return true;
   const m = method.toUpperCase();
   if (pathname === "/api/leads" && m === "POST") return true; // the sign-up itself
-  if (/^\/api\/me\/[^/]+(\/reply)?\/?$/.test(pathname)) return true; // a person's own result, by their private link
+  if (/^\/api\/me\/[^/]+(\/reply)?\/?$/.test(pathname)) return true;
+  if (/^\/api\/me\/[^/]+\/confirm\/?$/.test(pathname) && m === "POST") return true; // a person's own result, by their private link
   if (pathname === "/api/completion" && m === "POST") return true; // quiz completion counter
   if (/^\/api\/card\/[^/]+\/?$/.test(pathname) && (m === "GET" || m === "HEAD")) return true; // share card image
   if (pathname === "/api/connections" && (m === "GET" || m === "HEAD")) return true; // reduced view for the AI consent box

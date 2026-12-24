@@ -17,7 +17,10 @@ it("signs up, creates a local welcome, appears on the dashboard and renders both
  const start=Date.now();
  const {publicToken:token}=await join();
  const result=await getLeadFullByToken(token);
- expect(result?.messages.find(m=>m.kind==="result_email")?.deliveryStatus).toBe("preview_only");
+ const resultEmail = result?.messages.find(m=>m.kind==="result_email");
+ expect(resultEmail?.deliveryStatus).toBe("preview_only");
+ expect(resultEmail?.body).toContain("concept waitlist signup is saved");
+ expect(resultEmail?.body).toContain(`Your sleep check score: ${result?.lead.sleepScore}/100`);
  const feed=await (await list(new Request(origin+"/api/leads"))).json();
  expect(feed.leads[0].name).toBe("Kanav");
  console.log("Warm sign-up through dashboard read",Date.now()-start,"ms");

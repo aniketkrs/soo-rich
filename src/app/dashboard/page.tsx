@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Package, RefreshCw } from "lucide-react";
@@ -53,7 +53,7 @@ export default function OverviewPage() {
         <div>
           <div className="f-eyebrow">Good evening, Kanav</div>
           <h1>What needs you today</h1>
-          <p>The system reads each sign-up and prepares the next step. Nothing leaves until you say yes.</p>
+          <p>The system reads each sign-up and prepares the next step. Requested result emails go out automatically; custom messages still need your approval.</p>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="f-filter" aria-pressed={!realOnly} onClick={() => setRealOnly(false)}>Everyone (includes sample people)</button>
@@ -113,6 +113,7 @@ export default function OverviewPage() {
             </div>
             <p className="f-small" style={{ marginTop: 12 }}>Includes sample history so the loops have something to show. AI: {m?.aiProvider ?? "rules"}. Email: {m?.liveEmailConfigured ? "real sending on" : "local previews only"}.</p>
           </section>
+          <NuggetSchedulePanel />
           <section className="f-panel" aria-labelledby="stock">
             <h3 id="stock"><Package size={13} style={{ display: "inline", marginRight: 6 }} aria-hidden="true" />Stock guard · demo</h3>
             <p className="f-small" style={{ marginBottom: 10 }}>Out of stock means no reorder nudge. People get a back-in-stock note instead.</p>
@@ -148,4 +149,33 @@ function AttentionRow({ l, onOpen }: { l: LeadRow; onOpen: () => void }) {
       <ArrowRight size={16} className="f-muted" aria-hidden="true" />
     </button>
   );
+}
+
+function NuggetSchedulePanel() {
+  const [hours,setHours]=useState<string[]>([]);
+  const [mode,setMode]=useState("loading");
+  const [note,setNote]=useState("");
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{let active=true;api("/api/config/nuggets","GET").then(data=>{if(active){setHours(data.hours.map(String));setMode(data.mode);}}).catch(()=>{if(active)setNote("Could not load saved timing.");});return()=>{active=false;};},[]);
+  async function save() {
+    setBusy(true);setNote("");
+    try {const data=await api("/api/config/nuggets","POST",{hours:hours.map(Number)});setHours(data.hours.map(String));setNote("Saved for future confirmations.");}
+    catch(e){setNote(e instanceof Error?e.message:"Could not save timing.");}
+    finally{setBusy(false);}
+  }
+  return <section className="f-panel" aria-labelledby="nugget-schedule">
+    <h3 id="nugget-schedule">Automatic follow-up timing</h3>
+    <p className="f-small">First requested result email: immediate. Follow-ups run after explicit email confirmation. Mode: {mode}. Only the allowlisted owner in owner-demo mode receives automatic follow-ups.</p>
+    <p className="f-small">Choose 1–3 increasing whole-hour delays from confirmation. Quiet hours and a one-hour spacing rule may defer sends. Changes apply only to future confirmations.</p>
+    {hours.map((value,index)=><div key={index} style={{display:"flex",alignItems:"center",gap:8,margin:"8px 0",flexWrap:"wrap"}}>
+      <label htmlFor={"nugget-hours-"+index}>Follow-up {index+1} (hours)</label>
+      <input id={"nugget-hours-"+index} type="number" min="1" max="24" step="1" value={value} onChange={e=>setHours(old=>old.map((v,i)=>i===index?e.target.value:v))} style={{width:76}} />
+      {hours.length>1 && <button type="button" className="f-btn ghost sm" onClick={()=>setHours(old=>old.filter((_,i)=>i!==index))}>Remove</button>}
+    </div>)}
+    <div className="f-filters">
+      {hours.length>0 && hours.length<3 && <button type="button" className="f-btn ghost sm" onClick={()=>setHours(old=>[...old,String(Math.min(24,Number(old.at(-1))+1))])}>Add follow-up</button>}
+      {hours.length>0 && <button type="button" className="f-btn lilac sm" disabled={busy} onClick={save}>{busy?"Saving…":"Save timing"}</button>}
+    </div>
+    {note&&<p className="f-small" role="status">{note}</p>}
+  </section>;
 }

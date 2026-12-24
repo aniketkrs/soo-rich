@@ -3,6 +3,7 @@ import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import Link from "next/link";
+import { hasExplicitNuggetConsent } from "@/lib/services/nugget-schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -19,33 +20,21 @@ async function ConfirmOptInPage({
     .where(eq(schema.leads.publicToken, token))
     .limit(1);
 
-  if (lead && lead.emailConsent && !lead.doubleOptInConfirmed && !lead.marketingPaused && !lead.deletedAt && !lead.unsubscribedAt) {
-    await db
-      .update(schema.leads)
-      .set({ doubleOptInConfirmed: true, updatedAt: new Date() })
-      .where(eq(schema.leads.id, lead.id));
-    await db.insert(schema.events).values({
-      leadId: lead.id,
-      eventType: "double_opt_in_confirmed",
-      actor: "lead",
-      summary: `${lead.name} confirmed email double opt-in.`,
-      detailJson: {},
-    });
-  }
-
   const ok = !!lead && lead.emailConsent && !lead.marketingPaused && !lead.unsubscribedAt && !lead.deletedAt;
+  const confirmed = ok && lead!.doubleOptInConfirmed && await hasExplicitNuggetConsent(lead!.id);
   return (
-    <UserScreen label={ok ? "Email updates confirmed" : "Link not working"}>
+    <UserScreen label={ok ? "Email updates" : "Link not working"}>
       <div className="u-top"><Brand /></div>
       <div className="u-state">
         <QuietMoon />
-        <h1 className="u-h1">{ok ? "You’re confirmed." : "This link isn’t working."}</h1>
+        <h1 className="u-h1">{ok ? (confirmed ? "You’re confirmed." : "Confirm email updates") : "This link isn’t working."}</h1>
         <p className="u-sub">
           {ok
-            ? `Thank you, ${lead!.name.split(" ")[0]}. We’ll only send the notes you asked for. You can stop anytime.`
+            ? (confirmed ? `Thank you, ${lead!.name.split(" ")[0]}. We’ll only send the notes you asked for. You can stop anytime.` : "Choose confirm to receive optional follow-up notes. You can stop anytime.")
             : "Open the link in your latest email again, or start a fresh sleep check."}
         </p>
       </div>
+      {ok && !confirmed && <form method="POST" action={"/api/me/"+encodeURIComponent(token)+"/confirm"}><button className="u-btn gold" name="confirm" value="yes" type="submit">Confirm email updates</button></form>}
       {lead ? (
         <Link prefetch={false} href={`/result/${lead.publicToken}`} className="u-btn gold">Back to my journey</Link>
       ) : (
@@ -55,4 +44,4 @@ async function ConfirmOptInPage({
   );
 }
 
-export default async function ConfirmOptInPagePage(props: Parameters<typeof ConfirmOptInPage>[0]) { return withSheetScope({write:true}, () => ConfirmOptInPage(props)); }
+export default async function ConfirmOptInPagePage(props: Parameters<typeof ConfirmOptInPage>[0]) { return withSheetScope({write:false}, () => ConfirmOptInPage(props)); }
