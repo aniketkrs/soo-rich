@@ -6,7 +6,7 @@ Open two tabs on this Mac: the user screen at http://127.0.0.1:3417 (send this o
 “Kanav, think about last night.” Tap Start Sleep Check. Answer the five questions, one per screen. On “What bothers you most at night?” type “Late calls ke baad dimag chalta rehta hai. Work keeps replaying.” Set bedtime 23:30, first name Kanav, email kanav@example.org, tick the permission box. Tap See my result.
 
 ## 0:30–0:50 · Keep the result
-“Your score and your own words came with you.” Show the moon score, the personal line and tonight’s one-minute ritual. Tap Share my card to show that the score and private words stay off the shared card. Tap Continue: the welcome email preview is labelled Demo, not sent. Tap Confirm email updates (the second opt-in), then See my journey.
+“Your score and your own words came with you.” Show the moon score, the personal line and tonight’s one-minute ritual. Tap Share my card to show that the score and private words stay off the shared card. Tap Continue: the scorecard email preview shows whether an email was really accepted. Tap Confirm email updates (the second opt-in), then See my journey.
 
 ## 0:50–1:10 · Change seats (founder desk)
 Overview shows “Kanav just joined”. Open Kanav. Read his words, the answers and why the next step was prepared. The launch note says Not sent yet. “The system prepares. You decide.” Approve and send. Press Mark as buyer (the first order).
