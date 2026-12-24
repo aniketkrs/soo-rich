@@ -1,4 +1,4 @@
-import { reserveSheetEmail, sheetsEnabled } from "@/db/sheets";
+import { reserveSheetEmail, sheetsEnabled, sendSheetOwnerDemoEmail } from "@/db/sheets";
 
 
 export interface SendEmailInput {
@@ -85,9 +85,35 @@ export async function saveEmailPreview(input: SendEmailInput): Promise<SendEmail
   return {deliveryStatus:"preview_only", note:"Saved in the local inbox. No email left this device."};
 }
 
-/** True when real email is switched on: BREVO_API_KEY and BREVO_SENDER_EMAIL are both set (never in tests). */
+/** MailApp remains opt-in, restrictive and entirely separate from the Brevo default. */
+const singleEmail=/^[a-z0-9.!#$%&'+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+export function ownerMailAppAddress(env:Record<string,string|undefined>=process.env):string|null{
+  if(env.SOO_EMAIL_MODE!=="apps_script_owner"||env.SOO_DATABASE_MODE!=="sheets")return null;
+  const owner=(env.SOO_MAILAPP_OWNER_EMAIL||"").trim().toLowerCase();
+  const allowlist=(env.EMAIL_ALLOWLIST||"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
+  if(!singleEmail.test(owner)||!allowlist.includes(owner))return null;
+  const configured=env.SOO_MAILAPP_ALLOWED_EMAILS?.trim()?env.SOO_MAILAPP_ALLOWED_EMAILS.split(",").map(v=>v.trim().toLowerCase()):[owner];
+  if(configured.length<1||configured.length>2||new Set(configured).size!==configured.length||!configured.includes(owner)||configured.some(v=>!singleEmail.test(v)||!allowlist.includes(v)))return null;
+  return owner;
+}
+/** A second explicitly configured address may receive only the transactional quiz result. */
+export function permittedMailAppRecipient(to:string,subject:string,env:Record<string,string|undefined>=process.env){
+  const owner=ownerMailAppAddress(env),recipient=to.trim().toLowerCase();
+  if(!owner)return false;
+  if(recipient===owner)return true;
+  return !!env.SOO_MAILAPP_ALLOWED_EMAILS?.split(",").map(v=>v.trim().toLowerCase()).includes(recipient)
+      && /^(?:Your Soo Rich archetype: [^\r\n]{1,100}|Your city waitlist|Your sleep check)$/.test(subject);
+}
+export function allowedOwnerMailContent(subject:string,text:string){
+  if(!/^(?:Owner demo retry: )?Your Soo Rich archetype: [^\r\n]{1,100}$|^Your city waitlist$|^Your sleep check$|^Your evening nugget [123]$/.test(subject)||subject.length>150||text.length>8000)return false;
+  const links=text.match(/https?:\/\/[^\s]+/g)||[];
+  return links.length>=2 && links.every(link=>/^https:\/\/soo-rich\.vercel\.app\/(?:result|confirm|unsubscribe)\/[A-Za-z0-9_-]{8,128}$/.test(link))
+    && links.some(link=>link.includes("/result/"))&&links.some(link=>link.includes("/unsubscribe/"));
+}
+/** True when the selected provider is configured (never in tests). */
 export function realEmailOn() {
-  return process.env.NODE_ENV !== "test" && !!process.env.BREVO_API_KEY && !!process.env.BREVO_SENDER_EMAIL;
+  const mode=process.env.SOO_EMAIL_MODE?.trim()||"brevo";
+  return process.env.NODE_ENV !== "test" && (mode === "apps_script_owner" ? !!ownerMailAppAddress() : mode==="brevo" && !!process.env.BREVO_API_KEY && !!process.env.BREVO_SENDER_EMAIL);
 }
 
 /** Optional safety list for testing: EMAIL_ALLOWLIST="me@x.com,delivered@resend.dev". Empty means anyone who signed up. */
@@ -104,7 +130,17 @@ export async function sendEmail(input: SendEmailInput & { journeyUrl?: string })
   if (!realEmailOn()) return saveEmailPreview(input);
   if (sheetsEnabled() && !(process.env.EMAIL_ALLOWLIST || "").trim()) return { deliveryStatus: "preview_only", note: "Shared sheet demo requires an explicit email allowlist." };
   if (!allowed(input.to)) return { deliveryStatus: "preview_only", note: "Address not on EMAIL_ALLOWLIST. Preview saved only." };
-  if (!(await reserveSheetEmail(input.to,input.subject,input.text))) return {deliveryStatus:"preview_only",note:"Identical email already reserved; no duplicate send."};
+  const ownerMode=process.env.SOO_EMAIL_MODE==="apps_script_owner";
+  if(ownerMode && (!permittedMailAppRecipient(input.to,input.subject)||!allowedOwnerMailContent(input.subject,input.text)))return {deliveryStatus:"preview_only",note:"MailApp demo permits only explicitly listed transactional results and owner nuggets."};
+  if (!(await reserveSheetEmail(ownerMode?input.to.trim().toLowerCase():input.to,input.subject,input.text))) return {deliveryStatus:"preview_only",note:"Identical email already reserved; no duplicate send."};
+  if(ownerMode){
+    try {
+      const accepted=await sendSheetOwnerDemoEmail({to:input.to.trim().toLowerCase(),subject:input.subject,text:input.text});
+      return accepted?{deliveryStatus:"sent",note:"Accepted by Google MailApp (owner demo); inbox receipt not verified."}:{deliveryStatus:"preview_only",note:"MailApp did not confirm acceptance; no automatic retry."};
+    } catch {
+      return {deliveryStatus:"preview_only",note:"MailApp acceptance uncertain; no automatic retry."};
+    }
+  }
   const html = input.html ?? buildSooRichEmailHtml({ subject: input.subject, body: input.text.split("\n\nYour sleep journey")[0], unsubscribeUrl: input.unsubscribeUrl, confirmUrl: input.confirmUrl, journeyUrl: input.journeyUrl, live: true });
   try {
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {

@@ -145,3 +145,15 @@ export async function reserveSheetEmail(to:string,subject:string,text:string):Pr
   await commit(ctx,call);
   return true;
 }
+
+/** Owner MailApp only: the already committed email fence and live lease are verified by GAS. Never retry this action. */
+export async function sendSheetOwnerDemoEmail(input:{to:string;subject:string;text:string}):Promise<boolean>{
+  if(!sheetsEnabled())return false;
+  const ctx=requests.getStore(),call=transportCtx.getStore();
+  if(!ctx?.write||!ctx.snapshot.token||!call)throw Error("Owner mail requires a shared write lease.");
+  const attemptId=createHash("sha256").update(JSON.stringify([input.to.toLowerCase(),input.subject,input.text])).digest("hex");
+  const key="mail_fence_"+attemptId;
+  if(!ctx.snapshot.tables.system_config.some(row=>row.key===key))throw Error("Owner mail requires durable reservation.");
+  const response=await call({action:"send_owner_demo_email",token:ctx.snapshot.token,revision:ctx.snapshot.revision,attemptId,to:input.to,subject:input.subject,text:input.text});
+  return response.ok===true&&response.accepted===true;
+}
