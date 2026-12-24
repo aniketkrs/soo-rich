@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import { checkClaimsByRules, isInSleepWindow, SAFETY_FLAGS, type FlagCode } from "@/lib/domain/rules";
+import { eveningTip } from "@/lib/domain/evening-tips";
 import { sendEmail } from "@/lib/email/local";
 import { getAppBaseUrl } from "@/lib/utils";
 import type { SchedulerConfig } from "./scheduler-auth";
@@ -13,16 +14,8 @@ const DAY = 24 * 60 * 60_000;
 const MAX_PER_DAY = 3;
 type Lead = typeof schema.leads.$inferSelect;
 type Msg = typeof schema.messages.$inferSelect;
-const tips: Readonly<Record<string,string>> = {
-  overthinker: "Put tomorrow’s to-do list on paper, then set it aside for the evening.",
-  night_owl: "Choose a closing cue for the evening, such as putting your laptop away.",
-  snoozer: "Pick one small evening cue you can repeat, such as setting out tomorrow’s things.",
-  optimiser: "Set aside the trackers for a few minutes and enjoy a simple evening pause.",
-  chaotic_sleeper: "Choose a small, portable evening ritual that fits the places you travel.",
-  im_fine: "Make a tiny pocket of time for yourself before you move on from the workday.",
-};
 const sequence = [
-  { kind: "nugget_1", subject: "Your evening nugget 1", body: (lead: Lead) => tips[lead.archetype] ?? "Choose one small cue that marks the end of your day." },
+  { kind: "nugget_1", subject: "Your evening nugget 1", body: (lead: Lead) => eveningTip(lead.archetype) },
   { kind: "nugget_2", subject: "Your evening nugget 2", body: (_lead: Lead) => "Tonight, try keeping your phone out of reach for one quiet moment. What tiny evening cue would you actually look forward to repeating?" },
   { kind: "nugget_3", subject: "Your evening nugget 3", body: (_lead: Lead) => "A small nightly pause, not a pill. Which little ritual felt easiest to make time for? You can share your thoughts from your journey page. Thanks for being part of this concept demo." },
 ] as const;
@@ -38,6 +31,22 @@ function isNugget(m: Msg) {
 function istMinute(date: Date) {
   const ist = new Date(date.getTime() + 330 * 60_000);
   return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+
+/** Whether the earlier owner sequence still has something to do, so an idle tick can stay read-only. */
+export async function ownerNuggetsNeedTick(config: SchedulerConfig, now = new Date()): Promise<boolean> {
+  if (now.getTime() > config.notBefore.getTime() + 2 * DAY) return false;
+  const db = await ensureDbReady();
+  const owners = await db.select().from(schema.leads).where(and(eq(schema.leads.email, config.owner), isNull(schema.leads.deletedAt))).limit(2);
+  if (owners.length !== 1) return false;
+  const nuggets = (await db.select().from(schema.messages).where(eq(schema.messages.leadId, owners[0].id))).filter(isNugget);
+  if (!nuggets.length) {
+    const confirmations = await db.select().from(schema.events).where(and(eq(schema.events.leadId, owners[0].id), eq(schema.events.eventType, "double_opt_in_confirmed")));
+    return confirmations.some(e => validNuggetHours(e.detailJson.nuggetHours));
+  }
+  const queued = nuggets.filter(m => m.deliveryStatus === "queued");
+  return nuggets.some(m => m.deliveryStatus === "sending")
+    || queued.some(m => !eligible(owners[0], config.owner) || Date.parse(m.scheduledFor ?? "") <= now.getTime());
 }
 
 type TickOptions = { config: SchedulerConfig; now?: Date; sender?: typeof sendEmail };

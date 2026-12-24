@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Clock, FastForward, Lightbulb, Pause, Play, ShoppingB
 import { FounderShell } from "@/components/founder/FounderShell";
 import { api } from "@/components/founder/useDesk";
 import { describeAnswers } from "@/lib/ui/questions";
-import { STAGE_LABEL, stageOf, KIND_WORDS, ROUTE_WORDS, JOURNEY_WORDS, ago, type LeadRow } from "@/lib/ui/stage";
+import { STAGE_LABEL, stageOf, KIND_WORDS, ROUTE_WORDS, JOURNEY_WORDS, ago, deliveryWords, followUpWords, istTime, type LeadRow } from "@/lib/ui/stage";
 import { to12h, reminderTime } from "@/lib/ui/ritual";
 
 type Msg = { id: string; kind: string; channel: string; subject: string | null; body: string; approvalStatus: string; deliveryStatus: string; deliveryNote: string | null; claimCheckPassed: boolean; claimCheckReason: string; scheduledFor: string | null; createdAt: string; sentAt: string | null };
@@ -18,7 +18,7 @@ type Full = {
     buyerSignals: string[]; flags: string[]; route: string; routeReason: string; needsHumanReview: boolean; emailConsent: boolean; doubleOptInConfirmed: boolean;
     whatsappOptIn: boolean; marketingPaused: boolean; pauseReason: string | null; unsubscribedAt: string | null; journeyStage: string; becameBuyer: boolean;
     aiPending: boolean; aiMode: string; promptVersion: string; createdAt: string; resolvedAt?: string | null;
-  };
+  } & Pick<LeadRow, "isSeed" | "isSpam" | "isTest" | "source" | "mergedCount" | "blockedReasons" | "scorecard" | "followUp" | "followUpStopped">;
   messages: Msg[]; replies: Rep[]; events: Ev[];
 };
 
@@ -75,6 +75,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
             <span className={"f-tag " + tone}>{stageLabel}</span>
             <span className="f-tag plain">{JOURNEY_WORDS[l.journeyStage] ?? l.journeyStage}</span>
             {l.becameBuyer && <span className="f-tag mint">Buyer</span>}
+            {(l.isSeed || l.isTest) && <span className="f-tag grey">{l.isSeed ? "Sample person" : "Our own test"}</span>}
             {holdout && <span className="f-tag grey">No Night 2 reminder · holdout group</span>}
           </div>
           <h1 style={{ font: "500 40px/1.1 Instrument, Georgia, serif", margin: "12px 0 8px" }}>{l.name}</h1>
@@ -89,6 +90,8 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
           </button>
         </div>
       </header>
+
+      {l.blockedReasons.length > 0 && <div className="f-why" role="note" style={{ marginTop: 18 }}><span><b>Blocked:</b> {l.blockedReasons.join(". ")}. No emails go out.</span></div>}
 
       <div className="f-split" style={{ marginTop: 18 }}>
         <div className="f-grid">
@@ -127,7 +130,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
                     </>
                   ) : (
                     <>
-                      <button className="f-btn gold" disabled={busy || !canApprove} onClick={() => act("Approved. The message is out.", () => api(`/api/messages/${pending.id}/decide`, "POST", { decision: "approved" }))}><Check size={15} aria-hidden="true" /> Approve and send</button>
+                      <button className="f-btn gold" disabled={busy || !canApprove} onClick={() => act("Approved. See Messages for the delivery result.", () => api(`/api/messages/${pending.id}/decide`, "POST", { decision: "approved" }))}><Check size={15} aria-hidden="true" /> Approve and send</button>
                       <button className="f-btn lilac" disabled={busy} onClick={() => act("Held. Nothing was sent.", () => api(`/api/messages/${pending.id}/decide`, "POST", { decision: "rejected", reason: "Held for now by founder" }))}><X size={15} aria-hidden="true" /> Hold for now</button>
                       <button className="f-btn ghost" disabled={busy || !canApprove} onClick={() => { setDraft(pending.body); setEditing(true); }}>Edit first</button>
                     </>
@@ -170,6 +173,10 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
           <section className="f-panel" aria-labelledby="about">
             <h3 id="about">About this person</h3>
             <dl className="f-kv">
+              <dt>Joined</dt><dd>{istTime(l.createdAt)}</dd>
+              <dt>Came from</dt><dd>{l.source}{l.mergedCount ? ` · ${l.mergedCount + 1} entries merged` : ""}</dd>
+              <dt>Scorecard email</dt><dd>{l.scorecard ? deliveryWords(l.scorecard)[0] : "Not sent"}{l.scorecard?.note && <span className="f-small" style={{ display: "block" }}>{l.scorecard.note}</span>}</dd>
+              <dt>Follow-up</dt><dd>{followUpWords(l)[0]}</dd>
               <dt>Bedtime</dt><dd>{to12h(l.bedtime)}</dd>
               <dt>Email</dt><dd>{l.email}</dd>
               <dt>Email permission</dt><dd className={l.emailConsent ? "f-yes" : "f-no"}>{l.emailConsent ? "Yes" : "No"}</dd>
@@ -213,7 +220,7 @@ export default function PersonPage({ params }: { params: Promise<{ token: string
               {d.messages.slice(0, 8).map((m) => (
                 <li key={m.id} className="f-small" style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
                   <span style={{ color: "var(--f-text)" }}>{KIND_WORDS[m.kind] ?? m.kind}</span>
-                  <span>{m.approvalStatus === "pending_approval" ? "Not sent yet" : m.approvalStatus === "auto_approved" && m.deliveryStatus === "queued" && m.scheduledFor ? "Auto-scheduled · " + new Date(m.scheduledFor).toLocaleString("en-IN", {timeZone:"Asia/Kolkata",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}) + " IST" : m.deliveryStatus === "sent" ? "Sent by email" : m.deliveryStatus === "preview_only" ? "Demo preview, not really sent" : m.approvalStatus === "rejected" ? "Held" : m.deliveryStatus.replaceAll("_", " ")}</span>
+                  <span style={{ textAlign: "right" }}>{deliveryWords({ ...m, note: m.deliveryNote })[0]}</span>
                 </li>
               ))}
             </ul>

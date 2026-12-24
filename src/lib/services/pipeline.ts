@@ -40,8 +40,10 @@ import {
   runIntentRead, runTwoStageClaimCheck,
 } from "@/lib/ai/engine";
 import { embedTextIfLive, getActiveAiProviderLabel, isLiveAiAvailable } from "@/lib/ai/sdk-adapter";
-import { sendEmail } from "@/lib/email/local";
-import { verifiedDemoInvite, grantPrivateDemoResult, shortNoteResultOnly } from "@/lib/services/private-mail-demo";
+import { realEmailOn, sendEmail } from "@/lib/email/local";
+import { describeLead, describeLeads, funnelOf, isTestLead, recentDeliveries } from "@/lib/services/lead-view";
+import { isBlocked } from "@/lib/ui/stage";
+import { activePrivateDemo, grantDemoResult, publicScorecardLimit, verifiedDemoInvite } from "@/lib/services/private-mail-demo";
 import { submissionAbuseSignals } from "@/lib/domain/submission-abuse";
 import { buildClickToChatUrl, getWhatsAppConfig, sendWhatsAppMessage } from "@/lib/whatsapp";
 import { sendFounderAlert } from "@/lib/alerts";
@@ -151,7 +153,7 @@ async function findSimilarFeedbackExamples(queryText: string, archetype: string,
 
 export async function processLeadSubmission(
   input: z.infer<typeof LeadSubmitSchema>,
-  meta: { ip?: string; origin?: string }
+  meta: { ip?: string; origin?: string; onSaved?: (publicToken: string) => Promise<void> | void }
 ) {
   const db = await dbWithSeed();
   const origin = getAppBaseUrl(meta.origin).replace(/\/$/, "");
@@ -197,10 +199,11 @@ export async function processLeadSubmission(
     allFlags.includes("disposable_email") || allFlags.includes("fake_phone");
 
   if (intentRes.meta.jsonRepaired) allFlags.push("json_repaired");
+  const storedIntent = isSpam ? 5 : intentRes.intent.intent_score;
 
   // Rules: Route decision
   const routing = routeLead({
-    intentScore: isSpam ? 5 : intentRes.intent.intent_score,
+    intentScore: storedIntent,
     confidence: intentRes.intent.confidence,
     flags: allFlags,
     optedIn: input.emailConsent,
@@ -269,7 +272,7 @@ export async function processLeadSubmission(
         openAnswer: shape.truncatedText,
         previousNotesJson: prevNotes,
         mergedCount: existing.mergedCount + 1,
-        intentScore: isSpam ? 5 : intentRes.intent.intent_score,
+        intentScore: storedIntent,
         confidence: intentRes.intent.confidence,
         reasonsJson: intentRes.intent.reasons,
         buyerSignalsJson: intentRes.intent.buyer_signals,
@@ -338,7 +341,7 @@ export async function processLeadSubmission(
       archetype: quiz.archetype,
       archetypeDetail: intentRes.intent.archetype_detail,
       openAnswer: shape.truncatedText,
-      intentScore: isSpam ? 5 : intentRes.intent.intent_score,
+      intentScore: storedIntent,
       confidence: intentRes.intent.confidence,
       reasonsJson: intentRes.intent.reasons,
       buyerSignalsJson: intentRes.intent.buyer_signals,
@@ -390,12 +393,17 @@ export async function processLeadSubmission(
   // Do not delay the requested result or transmit the note to an optional embedding provider.
   const similarExamples: Array<{ approvedMessage: string; reason: string }> = [];
 
+  // Without the private invite, a bounded public send carries no typed text at all.
+  const invite = verifiedDemoInvite(input.demoInvite);
+  const mailDemo = invite ?? (publicScorecardLimit() > 0 ? activePrivateDemo() : null);
+  const publicSend = !invite && mailDemo !== null;
+
   // Draft welcome / result message (claims-locked!)
   const draft = await draftPersonalMessage({
-    name: input.name,
+    name: publicSend ? "" : input.name,
     archetype: quiz.archetype,
     product: intentRes.intent.best_first_product,
-    note: shape.truncatedText,
+    note: publicSend ? "" : shape.truncatedText,
     route: routing.route,
     language,
     similarExamples,
@@ -410,42 +418,45 @@ export async function processLeadSubmission(
           : "result_email",
   });
 
-  // Empty/short optional context may need human review, but the explicitly requested
-  // numeric quiz result remains transactional. No marketing consent link while paused.
-  const shortResultOnly=shortNoteResultOnly({route:routing.route,flagsJson:allFlags,marketingPaused:routing.pauseMarketing,needsHumanReview:routing.needsHumanReview});
-  if(shortResultOnly){
-    draft.subject="Your sleep check";
-    draft.body="Your sleep check score: "+quiz.sleepScore+"/100 (a quiz-based reflection, not a medical assessment). Your check is saved for review; no marketing notes will be sent while it is paused.";
-    draft.claimCheck=checkClaimsByRules(draft.body);
-  }
   // Send requested result email immediately (unless abusive/spam!); marketing waits for founder approval!
   const unsubUrl = `${origin}/unsubscribe/${publicToken}`;
   const confirmUrl = `${origin}/confirm/${publicToken}`;
   const journeyUrl = `${origin}/result/${publicToken}`;
   const waUrl = cleanPhone && input.whatsappOptIn ? buildClickToChatUrl(cleanPhone, draft.whatsappText) : null;
 
+  let deliverResult: (() => Promise<void>) | null = null;
   if (!existing?.unsubscribedAt && !allFlags.includes("stop_request") && routing.route !== "blocked_abuse" && routing.route !== "blocked_spam") {
-    // Private invite grants are computed server-side, never copied from user input to the Sheet or email.
-    const verifiedInvite=verifiedDemoInvite(input.demoInvite);
+    // Grants are computed server-side, never copied from user input to the Sheet or email.
     let demoActivationId:string|undefined;
-    if(verifiedInvite&&input.emailConsent){
+    if(mailDemo&&input.emailConsent){
       const [savedLead]=await db.select().from(schema.leads).where(eq(schema.leads.id,leadId)).limit(1);
-      if(savedLead&&await grantPrivateDemoResult(verifiedInvite,savedLead,meta.ip||"unknown"))demoActivationId=verifiedInvite.id;
+      if(savedLead&&await grantDemoResult(mailDemo,savedLead,meta.ip||"unknown",{source:invite?"invite":"public"}))demoActivationId=mailDemo.id;
     }
-    const emailRes = input.emailConsent
-      ? await sendEmail({
-          demoActivationId,
-          journeyUrl,
-          to: cleanEmail,
-          subject: draft.subject,
-          text: `${draft.body}\n\nYour sleep journey & shareable card: ${journeyUrl}${routing.pauseMarketing?"":`\nConfirm email updates (double opt-in): ${confirmUrl}`}\nUnsubscribe anytime: ${unsubUrl}`,
-          unsubscribeUrl: unsubUrl,
-          confirmUrl: routing.pauseMarketing?undefined:confirmUrl,
-        })
-      : { deliveryStatus: "preview_only" as const, note: "Email consent not checked — preview saved only." };
+    const resultMessageId = makeId("msg");
+    // Runs last, so everything about this signup is durable before the provider is contacted.
+    deliverResult = async () => {
+      const emailRes = input.emailConsent
+        ? await sendEmail({
+            demoActivationId,
+            journeyUrl,
+            to: cleanEmail,
+            subject: draft.subject,
+            text: `${draft.body}\n\nYour sleep journey & shareable card: ${journeyUrl}${routing.pauseMarketing?"":`\nConfirm email updates (double opt-in): ${confirmUrl}`}\nUnsubscribe anytime: ${unsubUrl}`,
+            unsubscribeUrl: unsubUrl,
+            confirmUrl: routing.pauseMarketing?undefined:confirmUrl,
+            onReserved: () => meta.onSaved?.(publicToken),
+          })
+        : { deliveryStatus: "preview_only" as const, note: "Email consent not checked — preview saved only.", providerMessageId: undefined };
+      await db.update(schema.messages).set({
+        deliveryStatus: emailRes.deliveryStatus,
+        providerMessageId: emailRes.providerMessageId ?? null,
+        deliveryNote: emailRes.note,
+        sentAt: emailRes.deliveryStatus === "sent" ? new Date() : null,
+      }).where(eq(schema.messages.id, resultMessageId));
+    };
 
     await db.insert(schema.messages).values({
-      id: makeId("msg"),
+      id: resultMessageId,
       leadId,
       channel: "email",
       kind:
@@ -459,15 +470,13 @@ export async function processLeadSubmission(
       whatsappUrl: waUrl,
       whatsappMode: "approved_template_only",
       approvalStatus: "auto_sent",
-      deliveryStatus: emailRes.deliveryStatus,
-      providerMessageId: emailRes.providerMessageId ?? null,
-      deliveryNote: emailRes.note,
+      deliveryStatus: "sending",
+      deliveryNote: "Sending now.",
       claimCheckPassed: draft.claimCheck.passed,
       claimCheckReason: draft.claimCheck.passed
         ? `Passed ${draft.claimCheck.stage} check — grounded in Approved Claims Library.`
         : `Blocked claim: ${draft.claimCheck.violations.map((v) => v.reason).join(", ")}`,
       promptVersion: draft.meta.promptVersion,
-      sentAt: new Date(),
       isSeed: false,
     });
 
@@ -516,8 +525,8 @@ export async function processLeadSubmission(
       eventType: merged ? "lead_merged" : "lead_created",
       actor: intentRes.meta.mode==="live_llm"?"ai":"rule",
       promptVersion: activePrompt.version,
-      summary: `${input.name} ${merged ? "returned (merged)" : "just joined"}. Intent ${intentRes.intent.intent_score}. ${archName}. Route: ${routeLabel}.`,
-      detailJson: { intentScore: intentRes.intent.intent_score, route: routing.route, flags: allFlags, antiAbuseReasons: antiAbuse.reasons },
+      summary: `${input.name} ${merged ? "returned (merged)" : "just joined"}. Intent ${storedIntent}. ${archName}. Route: ${routeLabel}.`,
+      detailJson: { intentScore: storedIntent, route: routing.route, flags: allFlags, antiAbuseReasons: antiAbuse.reasons },
     },
     {
       leadId,
@@ -554,6 +563,8 @@ export async function processLeadSubmission(
       detailJson: alertRes as unknown as Record<string, unknown>,
     });
   }
+
+  await deliverResult?.();
 
   return {
     id: leadId,
@@ -596,8 +607,13 @@ export async function getLeadFullByToken(token: string) {
   const shape = inspectInputShape(lead.openAnswer);
   const waitlistPosition = Math.max(1, lead.baseWaitlistPosition - lead.referralCount * 5);
 
+  const details = await describeLead(db, lead);
   return {
     lead: {
+      ...details,
+      isSeed: lead.isSeed,
+      isSpam: lead.isSpam,
+      resolvedAt: lead.resolvedAt?.toISOString() ?? null,
       id: lead.id,
       publicToken: lead.publicToken,
       referralCode: lead.referralCode,
@@ -1094,13 +1110,14 @@ export async function getLiveMetrics() {
   const db = await dbWithSeed();
   const allLeads = await db.select().from(schema.leads);
   const nonDeleted = allLeads.filter((l) => !l.deletedAt && !l.isSpam);
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  // Quality numbers count real people only: no sample, test, blocked or deleted rows.
+  const realPeople = nonDeleted.filter((l) => !l.isSeed && !isBlocked(l) && !isTestLead(l));
+  const todayStart = new Date(todayKey() + "T00:00:00+05:30");
 
-  const leadsToday = nonDeleted.filter((l) => l.createdAt >= todayStart).length;
+  const leadsToday = realPeople.filter((l) => l.createdAt >= todayStart).length;
   const current=await getSystemThresholds();
-  const highIntentCount=nonDeleted.filter(l=>l.intentScore>=current.foundingMinScore).length;
-  const highIntentPct = nonDeleted.length > 0 ? Math.round((highIntentCount / nonDeleted.length) * 100) : 0;
+  const highIntentCount=realPeople.filter(l=>l.intentScore>=current.foundingMinScore).length;
+  const highIntentPct = realPeople.length > 0 ? Math.round((highIntentCount / realPeople.length) * 100) : null;
   const emailsOpened = nonDeleted.filter((l) => Boolean(l.emailOpenedAt)).length;
   const totalReferrals = allLeads.reduce((a, l) => a + l.referralCount, 0);
 
@@ -1150,7 +1167,8 @@ export async function getLiveMetrics() {
     leadsToday,
     localStats:{leads:local.length,completions:completionCount,high:localHigh,opens,night2:[...checkIns.values()].filter(Boolean).length,checkIns:checkIns.size},
     totalLeads: allLeads.length,
-    realLeads: allLeads.filter((l) => !l.isSeed).length,
+    funnel: funnelOf(allLeads),
+    realLeads: realPeople.length,
     seedLeads: allLeads.filter((l) => l.isSeed).length,
     highIntentPct,
     emailsOpened,
@@ -1175,7 +1193,7 @@ export async function getLiveMetrics() {
     founderSignIn: founderGate() === "password",
     liveAiConfigured: isLiveAiAvailable() || chosen().length>0,
     aiProvider:chosen().length?chosen().join(" + "):getActiveAiProviderLabel(),
-    liveEmailConfigured: false,
+    liveEmailConfigured: realEmailOn(),
     whatsappMode: getWhatsAppConfig().mode,
   };
 }
@@ -1346,6 +1364,20 @@ export async function buildWeeklyDigest(forceRegenerate = false) {
   return payload;
 }
 
+/** One consistent snapshot for every founder screen. */
+export async function getDesk() {
+  const leads = (await listLeadsForDashboard("all", "")).filter((l) => !l.deletedAt);
+  const db = await ensureDbReady();
+  const names = new Map(leads.map((l) => [l.id, l.name]));
+  const replies = await db.select().from(schema.replies).orderBy(desc(schema.replies.createdAt));
+  return {
+    leads,
+    replies: replies.map((r) => ({ ...r, leadName: names.get(r.leadId) ?? "Unknown", createdAt: r.createdAt.toISOString() })),
+    metrics: await getLiveMetrics(),
+    deliveries: await recentDeliveries(db, await db.select().from(schema.leads)),
+  };
+}
+
 export async function listLeadsForDashboard(filter: string, q: string) {
   const db = await dbWithSeed();
   const all = await db.select().from(schema.leads).orderBy(desc(schema.leads.createdAt));
@@ -1379,9 +1411,13 @@ export async function listLeadsForDashboard(filter: string, q: string) {
     );
   }
 
+  const details = await describeLeads(db, rows);
   return rows.map((l) => {
     const pm = pendingByLead.get(l.id);
     return {
+      ...details.get(l.id)!,
+      mergedCount: l.mergedCount,
+      doubleOptInConfirmed: l.doubleOptInConfirmed,
       id: l.id,
       publicToken: l.publicToken,
       name: l.name,

@@ -8,8 +8,8 @@ import { KIND_WORDS, ROUTE_WORDS } from "@/lib/ui/stage";
 import { quoteOf } from "@/lib/ui/ritual";
 
 export default function ApprovalsPage() {
-  const [realOnly, setRealOnly] = useState(false);
-  const { leads, reload } = useDesk(realOnly);
+  const [realOnly, setRealOnly] = useState(true);
+  const { leads, error, reload } = useDesk(realOnly);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const rows = (leads ?? []).filter((l) => l.pendingMessage);
@@ -34,6 +34,7 @@ export default function ApprovalsPage() {
           <button className="f-filter" aria-pressed={realOnly} onClick={() => setRealOnly(true)}>Only real sign-ups</button>
         </div>
       </header>
+      {error && <div className="f-why" role="alert" style={{ marginBottom: 16 }}>{error}</div>}
       {!leads ? (
         <div className="f-grid">{[0, 1].map((i) => <div key={i} className="f-skel" style={{ height: 220 }} />)}</div>
       ) : rows.length === 0 ? (

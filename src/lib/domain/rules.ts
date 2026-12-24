@@ -610,7 +610,10 @@ export function routeLead(params: {
     };
   }
 
-  if (flagSet.has("prompt_injection") || params.confidence < th.confidenceMin) {
+  // The note is optional. An empty or very short one holds nothing for a person to review,
+  // so the quiz answers decide the route instead of pausing the signup.
+  const unsureOfTheirWords = params.confidence < th.confidenceMin && !flagSet.has("empty_or_short");
+  if (flagSet.has("prompt_injection") || unsureOfTheirWords) {
     return {
       route: "human_review",
       routeReason: `A low confidence read or instruction override requires a person.`,

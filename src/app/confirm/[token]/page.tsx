@@ -3,7 +3,7 @@ import { Brand, QuietMoon, UserScreen } from "@/components/user/UserBits";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 import Link from "next/link";
-import { hasExplicitNuggetConsent } from "@/lib/services/nugget-schedule";
+import { hasConfirmedFollowUps } from "@/lib/services/follow-ups";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ async function ConfirmOptInPage({
     .limit(1);
 
   const ok = !!lead && lead.emailConsent && !lead.marketingPaused && !lead.unsubscribedAt && !lead.deletedAt;
-  const confirmed = ok && lead!.doubleOptInConfirmed && await hasExplicitNuggetConsent(lead!.id);
+  const confirmed = ok && lead!.doubleOptInConfirmed && await hasConfirmedFollowUps(lead!.id);
   return (
     <UserScreen label={ok ? "Email updates" : "Link not working"}>
       <div className="u-top"><Brand /></div>

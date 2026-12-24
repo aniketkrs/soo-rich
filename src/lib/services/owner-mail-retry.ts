@@ -11,7 +11,7 @@ export async function retryOwnerResult({messageId,sender=sendEmail}:Options){
   if(!owner)return {ok:false,reason:"Owner MailApp demo is off."};
   const db=await ensureDbReady();
   const [msg]=await db.select().from(schema.messages).where(eq(schema.messages.id,messageId)).limit(1);
-  if(!msg||msg.isSeed||msg.kind!=="result_email"||msg.channel!=="email"||msg.deliveryStatus!=="preview_only"
+  if(!msg||msg.isSeed||msg.kind!=="result_email"||msg.channel!=="email"||!["preview_only","failed"].includes(msg.deliveryStatus)
       ||msg.deliveryNote!=="Brevo could not be reached. Preview saved only."||msg.providerMessageId||!msg.claimCheckPassed)
     return {ok:false,reason:"Only an earlier uncertain Brevo result preview is eligible."};
   const [lead]=await db.select().from(schema.leads).where(eq(schema.leads.id,msg.leadId)).limit(1);

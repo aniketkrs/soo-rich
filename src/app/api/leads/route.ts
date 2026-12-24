@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { buildMe } from "@/lib/services/me";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 120; // waits for the Sheet's lock, then saves, sends and records the result
 
 async function handleGET(request: Request) {
   try {
@@ -23,7 +24,14 @@ async function handleGET(request: Request) {
 
 const checks=new Map<string,{sum:number,until:number}>();
 const attempts:number[]=[];
-async function handlePOST(request: Request) {
+/** What the person who took the quiz may see: their private link and own card, never routes or flags. */
+async function ownResult(publicToken: string) {
+  const db = await ensureDbReady();
+  const [lead] = await db.select().from(schema.leads).where(eq(schema.leads.publicToken, publicToken)).limit(1);
+  return NextResponse.json({ publicToken, me: lead ? await buildMe(db, lead) : null }, { status: 201 });
+}
+
+async function handlePOST(request: Request, respondEarly?: (response: Response) => void) {
   try {
     const body = await request.json();
     const parsed = LeadSubmitSchema.safeParse(body);
@@ -52,16 +60,17 @@ async function handlePOST(request: Request) {
     attempts.push(now);
     const origin = new URL(request.url).origin;
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-    const result = await processLeadSubmission(parsed.data, { origin, ip });
+    const fullResult = request.headers.get("x-soo-founder") === "1";
+    const onSaved = respondEarly && !fullResult ? async (publicToken: string) => {
+      // If the early answer cannot be built, the normal one still follows after the send.
+      await ownResult(publicToken).then(respondEarly, () => {});
+    } : undefined;
+    const result = await processLeadSubmission(parsed.data, { origin, ip, onSaved });
     if(process.env.NODE_ENV!=="test" && result.intent.flags.includes("ai_pending") && !result.routing.pauseMarketing){
       if (!sheetsEnabled()) after(async()=>{await retryLeadAi(result.id)}); // shared sheets: founder may explicitly retry after the saved result
     }
     // The founder (or the Mac, where the founder screens are open) gets the full result.
-    // Anyone else gets only their private link and their own card, never scores, routes or flags.
-    if (request.headers.get("x-soo-founder") === "1") return NextResponse.json(result, { status: 201 });
-    const db = await ensureDbReady();
-    const [lead] = await db.select().from(schema.leads).where(eq(schema.leads.publicToken, result.publicToken)).limit(1);
-    return NextResponse.json({ publicToken: result.publicToken, me: lead ? await buildMe(db, lead) : null }, { status: 201 });
+    return fullResult ? NextResponse.json(result, { status: 201 }) : await ownResult(result.publicToken);
   } catch (err) {
     console.error("POST /api/leads error", err);
     return NextResponse.json({ error: "Could not save your sleep check" }, { status: 500 });
@@ -70,4 +79,16 @@ async function handlePOST(request: Request) {
 
 export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }
 
-export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }
+/**
+ * Answers as soon as the signup is durable. The email send and its final status finish afterwards
+ * under the same Sheet lease, and the result page picks that status up.
+ */
+export async function POST(request: Request) {
+  let respondEarly: (response: Response) => void = () => {};
+  const saved = new Promise<Response>((resolve) => { respondEarly = resolve; });
+  const finished = withSheetRoute(true, () => handlePOST(request, respondEarly));
+  const first = await Promise.race([saved, finished]);
+  try { after(() => finished); }
+  catch { await finished; } // outside a Next.js request there is nothing to keep the work alive
+  return first;
+}
