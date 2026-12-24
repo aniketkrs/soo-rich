@@ -100,6 +100,7 @@ export const LeadSubmitSchema = z.object({
   formLoadedAt: z.number().optional(), // legacy client wall-clock; diagnostic only
   formElapsedMs: z.number().min(0).max(86_400_000).optional(), // monotonic elapsed time, not wall clock
   cloudConsent:z.array(z.string().max(24)).max(5).optional(),
+  quizFinished: z.boolean().optional(), // counts this finished quiz in the same save
   demoInvite: z.string().max(64).optional(), // private fragment token; never persisted or logged
   challenge: z.string().optional(),
   solution: z.string().optional(),

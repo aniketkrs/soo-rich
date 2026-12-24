@@ -36,6 +36,8 @@ export function SleepCheck() {
   const [solution, setSolution] = useState("");
   const loadedAt = useRef<number|null>(null);
   const demoInvite = useRef<string|undefined>(undefined);
+  // A finished quiz is counted once: with the signup, or on its own when nothing is saved.
+  const completion = useRef<"none" | "due" | "counted">("none");
   const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -55,6 +57,10 @@ export function SleepCheck() {
       .then((v: { plan?: Record<string, string> }) => setGatewayOn(Object.values(v.plan ?? {}).includes("gateway")))
       .catch(() => setGatewayOn(false));
   }, []);
+  useEffect(() => {
+    window.addEventListener("pagehide", countWithoutSignup);
+    return () => window.removeEventListener("pagehide", countWithoutSignup);
+  }, []);
   useEffect(() => { window.scrollTo({ top: 0 }); top.current?.focus(); }, [view, qi]);
 
   const answers = useMemo(() => toBackendAnswers(picked), [picked]);
@@ -63,6 +69,12 @@ export function SleepCheck() {
   const q = UI_QUESTIONS[qi];
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const willSave = emailValid && consent;
+
+  function countWithoutSignup() {
+    if (completion.current !== "due") return;
+    completion.current = "counted";
+    navigator.sendBeacon("/api/completion");
+  }
 
   function back() {
     if (view === "q") { if (qi === 0) setView("home"); else setQi(qi - 1); }
@@ -73,7 +85,9 @@ export function SleepCheck() {
   async function submit() {
     if (submitting.current) return;
     setError(null);
-    if (!willSave) { setView("private"); return; }
+    if (!willSave) { countWithoutSignup(); setView("private"); return; }
+    const quizFinished = completion.current === "due";
+    completion.current = "counted";
     submitting.current = true;
     setSavePhase("pending");
     setConfirmedScore(null);
@@ -95,6 +109,7 @@ export function SleepCheck() {
           website: "", // no editable/autofillable trap; API still rejects a nonempty value
           formElapsedMs: loadedAt.current===null?undefined:Math.min(86_400_000,Math.max(0,performance.now()-loadedAt.current)),
           demoInvite: demoInvite.current,
+          quizFinished,
           challenge: challenge?.id,
           solution,
         }),
@@ -104,6 +119,7 @@ export function SleepCheck() {
         // A network/5xx failure can occur after a durable write. Do not
         // claim the profile/email was absent or automatically retry.
         setSaveUncertain(res.status >= 500);
+        if (quizFinished && res.status < 500) completion.current = "due"; // nothing was saved
         if (json.challenge) setChallenge({ id: json.challenge, q: json.error });
         setError(json.error || "We couldn’t save your card just now.");
         setView(json.challenge ? "contact" : "error");
@@ -162,7 +178,7 @@ export function SleepCheck() {
         </div>
         <div className="u-grow" />
         <div className="u-question-ripple"><Ripples /></div>
-        <button className="u-btn gold" disabled={sel === undefined} onClick={() => { if (qi < UI_QUESTIONS.length - 1) setQi(qi + 1); else { void fetch("/api/completion", { method: "POST" }).catch(() => {}); setView("words"); } }}>Continue</button>
+        <button className="u-btn gold" disabled={sel === undefined} onClick={() => { if (qi < UI_QUESTIONS.length - 1) setQi(qi + 1); else { if (completion.current === "none") completion.current = "due"; setView("words"); } }}>Continue</button>
       </UserScreen>
     );
   }

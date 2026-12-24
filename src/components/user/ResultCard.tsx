@@ -46,10 +46,11 @@ export async function saveCard(score: number, line: string, r: Ritual) {
 export function ResultCardView({
   score, line, quote, ritual, saved, onShare, onContinue, continueLabel = "Continue   →", note,
 }: {
-  score: number; line: string; quote: string; ritual: Ritual; saved: "email" | "private" | "unconfirmed";
+  score: number; line: string; quote: string; ritual: Ritual; saved: "email" | "unconfirmed-email" | "private" | "unconfirmed";
   onShare: () => void; onContinue: () => void; continueLabel?: string; note?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
+  const stored = saved === "email" || saved === "unconfirmed-email";
   return (
     <UserScreen sky="short" label="Your personal result">
       <div className="u-top"><Brand /></div>
@@ -65,9 +66,9 @@ export function ResultCardView({
         <h3 className="u-h3" style={{ marginTop: 14 }}>{ritual.title}</h3>
         <p>{ritual.body}</p>
       </section>
-      <div className="u-ok" style={{ marginTop: 22, color: saved === "email" ? undefined : "var(--u-lilac)" }}>
-        {saved === "email" ? <CircleCheck size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
-        {saved === "email" ? "Saved for you  ·  Email updates on" : saved === "unconfirmed" ? "Local view  ·  Save not confirmed" : "No email saved  ·  No messages"}
+      <div className="u-ok" style={{ marginTop: 22, color: stored ? undefined : "var(--u-lilac)" }}>
+        {stored ? <CircleCheck size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
+        {saved === "email" ? "Saved for you  ·  Email updates on" : saved === "unconfirmed-email" ? "Saved for you  ·  Email updates not confirmed" : saved === "unconfirmed" ? "Local view  ·  Save not confirmed" : "No email saved  ·  No messages"}
       </div>
       {note}
       <div className="u-grow" />

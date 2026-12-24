@@ -157,7 +157,7 @@ export function ResultJourney({ token }: { token: string }) {
         line={personalLine(me.firstName, ritual)}
         quote={quoteOf(me.concern)}
         ritual={ritual}
-        saved={me.emailUpdates ? "email" : "private"}
+        saved={!me.emailUpdates ? "private" : me.emailConfirmed ? "email" : "unconfirmed-email"}
         onShare={() => setView("share")}
         onContinue={() => setView(params.get("welcome") && !me.night2Ready ? "saved" : "journey")}
         note={phoneCopy ? <p className="u-note" style={{ marginTop: 14 }}>{PHONE_COPY_NOTE}</p> : undefined}

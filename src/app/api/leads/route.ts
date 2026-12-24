@@ -1,7 +1,7 @@
 import { withSheetRoute, withSheetScope, sheetsEnabled } from "@/db/sheets";
 import { NextResponse, after } from "next/server";
 import { LeadSubmitSchema } from "@/lib/domain/schemas";
-import { listLeadsForDashboard, processLeadSubmission, retryLeadAi } from "@/lib/services/pipeline";
+import { countQuizCompletion, listLeadsForDashboard, processLeadSubmission, retryLeadAi } from "@/lib/services/pipeline";
 import { ensureDbReady, schema } from "@/db";
 import { eq } from "drizzle-orm";
 import { buildMe } from "@/lib/services/me";
@@ -65,6 +65,7 @@ async function handlePOST(request: Request, respondEarly?: (response: Response) 
       // If the early answer cannot be built, the normal one still follows after the send.
       await ownResult(publicToken).then(respondEarly, () => {});
     } : undefined;
+    if (input.quizFinished) await countQuizCompletion();
     const result = await processLeadSubmission(parsed.data, { origin, ip, onSaved });
     if(process.env.NODE_ENV!=="test" && result.intent.flags.includes("ai_pending") && !result.routing.pauseMarketing){
       if (!sheetsEnabled()) after(async()=>{await retryLeadAi(result.id)}); // shared sheets: founder may explicitly retry after the saved result
