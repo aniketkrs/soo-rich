@@ -108,6 +108,94 @@ function write_(id,current,tables,commitId) {
   try {Sheets.Spreadsheets.batchUpdate({requests:req},id);}
   catch(e){throw Error(apiFailure_('write_batch',e));}
 }
+// Explicit, private, bounded transactional demo sender. This is an explicit provider, not a
+// fallback or automatic resend. It never reads Gmail and has no CC/BCC support.
+// The caller must hold the live Sheet write lease and have committed the fence
+// for the exact payload before MailApp can be invoked.
+function sendOwnerDemoEmail_(config,request,lease,live) {
+  const {p,id}=config;
+  if(!live||!same_(lease.token,request.token))return {ok:false,code:'conflict'};
+  const owner=(p.getProperty('SOO_MAILAPP_OWNER_EMAIL')||'').trim().toLowerCase();
+  const to=typeof request.to==='string'?request.to.trim().toLowerCase():'';
+  const activation=(p.getProperty('SOO_MAILAPP_ACTIVATION_ID')||'').trim();
+  // Single recipient only: reject commas, spaces, newline/header injection
+  // and group/list syntax rather than handing it to MailApp.
+  const validEmail=v=>typeof v==='string'&&v.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_{}|~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/.test(v);
+  if(!validEmail(owner)||!validEmail(to))return {ok:false,code:'mail_invalid'};
+  if(activation&&!/^[A-Za-z0-9_-]{16,64}$/.test(activation))
+    return {ok:false,code:'mail_activation_required'};
+  const subject=request.subject,text=request.text,attemptId=request.attemptId;
+  if(typeof subject!=='string'||subject.length<1||subject.length>180||/[\r\n]/.test(subject)||
+     typeof text!=='string'||text.length<1||text.length>12000||!(/^[0-9a-f]{64}$/.test(attemptId||'')))
+    return {ok:false,code:'mail_invalid'};
+  const isRetry=/^Owner demo retry: Your Soo Rich archetype: .{1,100}$/.test(subject);
+  const isResult=/^Your Soo Rich archetype: .{1,100}$/.test(subject)||
+    ['Your city waitlist','Your sleep check','Thinking of you — support is here','A quick note before anything else'].includes(subject);
+  const isNugget=/^Your evening nugget [123]$/.test(subject);
+  if(!isResult&&!isRetry&&!isNugget)return {ok:false,code:'mail_invalid'};
+  // A private demo recipient may receive only their own standard scorecard
+  // once per activation, never retries, care/marketing drafts, or nuggets.
+  const ordinaryResult=/^Your Soo Rich archetype: .{1,100}$/.test(subject)||
+    ['Your city waitlist','Your sleep check'].includes(subject);
+  if(to!==owner&&(!ordinaryResult||!activation))return {ok:false,code:'mail_owner_only'};
+  if(ordinaryResult&&activation&&!same_(activation,request.activationId))
+    return {ok:false,code:'mail_activation_required'};
+  const digest=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify([to,subject,text]),Utilities.Charset.UTF_8));
+  if(!same_(digest,attemptId))return {ok:false,code:'mail_invalid'};
+  const links=text.match(/https?:\/\/[^\s<>'"]+/g)||[];
+  const linkMatches=links.map(link=>/^https:\/\/soo-rich\.vercel\.app\/(result|confirm|unsubscribe)\/([A-Za-z0-9_-]{16,80})$/.exec(link));
+  if(!linkMatches.length||linkMatches.some(m=>!m)||!linkMatches.some(m=>m[1]==='result')||
+     !linkMatches.some(m=>m[1]==='unsubscribe'))return {ok:false,code:'mail_invalid'};
+  const token=linkMatches[0][2];
+  if(linkMatches.some(m=>m[2]!==token))return {ok:false,code:'mail_invalid'};
+  const snap=load_(id);
+  if(request.revision!==snap.revision)return {ok:false,code:'conflict'};
+  const lead=snap.tables.leads.find(r=>r.public_token===token&&String(r.email||'').toLowerCase()===to);
+  if(!lead||lead.is_seed||lead.is_spam||lead.deleted_at||lead.unsubscribed_at||!lead.email_consent||
+    ['blocked_abuse','blocked_spam'].includes(lead.route))return {ok:false,code:'mail_owner_only'};
+  if(isNugget&&(!lead.double_opt_in_confirmed||lead.marketing_paused))return {ok:false,code:'mail_not_eligible'};
+  if(isRetry&&!snap.tables.messages.some(m=>m.lead_id===lead.id&&m.kind==='result_email'&&
+    m.delivery_status==='preview_only'&&!m.provider_message_id))return {ok:false,code:'mail_not_eligible'};
+  const fence=snap.tables.system_config.find(r=>r.key==='mail_fence_'+attemptId&&r.value_json&&r.value_json.reserved===true);
+  if(!fence)return {ok:false,code:'mail_fence_missing'};
+  const attemptKey='mail_attempt_'+attemptId;
+  if(p.getProperty(attemptKey))return {ok:false,code:'mail_already_reserved'};
+  // Each initial result needs a durable grant written by the app only after
+  // validating the private demo access gate and consent. No public relay.
+  let recipientKey='',activationCountKey='',activationCount=0;
+  if(ordinaryResult&&activation){
+    const recipientHash=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,to,Utilities.Charset.UTF_8));
+    const activationHash=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,activation,Utilities.Charset.UTF_8));
+    const grant=snap.tables.system_config.find(r=>r.key==='mail_demo_grant_'+lead.id&&r.value_json&&
+      r.value_json.activation_id===activation&&same_(r.value_json.recipient_hash,recipientHash));
+    if(!grant)return {ok:false,code:'mail_private_demo_required'};
+    recipientKey='mail_recipient_'+activationHash+'_'+recipientHash;
+    activationCountKey='mail_activation_count_'+activationHash;
+    if(p.getProperty(recipientKey))return {ok:false,code:'mail_recipient_already_reserved'};
+    activationCount=Number(p.getProperty(activationCountKey)||'0');
+    if(!Number.isSafeInteger(activationCount)||activationCount<0||activationCount>=10)
+      return {ok:false,code:'mail_activation_quota'};
+  }
+  // Conservative additional per-day cap, including owner retry/nuggets.
+  const day=Utilities.formatDate(new Date(),'Asia/Kolkata','yyyyMMdd'),dayKey='mail_day_'+day;
+  const count=Number(p.getProperty(dayKey)||'0');
+  if(!Number.isSafeInteger(count)||count<0||count>=15)return {ok:false,code:'mail_quota'};
+  try {if(MailApp.getRemainingDailyQuota()<1)return {ok:false,code:'mail_quota'};}
+  catch(_){return {ok:false,code:'mail_provider_unavailable'};}
+  // Store reservation BEFORE delivery, even if the call fails or the response
+  // is lost. The marker consists solely of a digest and UTC timestamp.
+  const props={};props[attemptKey]=String(Date.now());props[dayKey]=String(count+1);
+  if(recipientKey){props[recipientKey]=String(Date.now());props[activationCountKey]=String(activationCount+1);}
+  p.setProperties(props,false);
+  try {
+    MailApp.sendEmail({to,subject,body:text,name:'Soo Rich (concept demo)'});
+    return {ok:true,accepted:true};
+  }catch(_){
+    console.error('Soo Rich owner MailApp failure: mail_send_uncertain');
+    return {ok:false,code:'mail_send_uncertain'};
+  }
+}
 function doGet(){return json_({ok:false,code:'unauthorized'});}
 function doPost(e){
   let config, request;
@@ -141,6 +229,7 @@ function doPost(e){
       if(lease&&same_(lease.token,request.token))p.deleteProperty('lease');
       return json_({ok:true});
     }
+    if(request.action==='send_owner_demo_email'){phase='read';return json_(sendOwnerDemoEmail_(config,request,lease,live));}
     if(request.action==='commit'){
       phase='read';const snap=load_(id);phase='dispatch';
       if(snap.commitId===request.commitId)return json_({ok:true,revision:snap.revision});
