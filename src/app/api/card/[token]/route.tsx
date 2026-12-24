@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { ImageResponse } from "next/og";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,7 +8,7 @@ import { getAppBaseUrl } from "@/lib/utils";
 import { ARCHETYPES, PRODUCTS, type ArchetypeId, type ProductId } from "@/lib/domain/catalog";
 export const dynamic = "force-dynamic";
 
-export async function GET(req: Request, context: {params: Promise<{token:string}>}) {
+async function handleGET(req: Request, context: {params: Promise<{token:string}>}) {
   const {token}=await context.params;
   const db=await ensureDbReady();
   const [lead]=await db.select().from(schema.leads).where(eq(schema.leads.publicToken,token)).limit(1);
@@ -35,3 +36,5 @@ export async function GET(req: Request, context: {params: Promise<{token:string}
     <div style={{display:"flex",fontSize:wide?20:26,color:"#ffe1a6"}}>Take the sleep check · {new URL(getAppBaseUrl(new URL(req.url).origin)).host}</div>
   </div>,{width:W,height:H,fonts,headers:{"Cache-Control":"private, no-store"}});
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }

@@ -1,3 +1,4 @@
+import { withSheetRoute, withSheetScope, sheetsEnabled } from "@/db/sheets";
 import { NextResponse, after } from "next/server";
 import { LeadSubmitSchema } from "@/lib/domain/schemas";
 import { listLeadsForDashboard, processLeadSubmission, retryLeadAi } from "@/lib/services/pipeline";
@@ -7,7 +8,7 @@ import { buildMe } from "@/lib/services/me";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get("filter") ?? "all";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
 
 const checks=new Map<string,{sum:number,until:number}>();
 const attempts:number[]=[];
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = await request.json();
     const parsed = LeadSubmitSchema.safeParse(body);
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
     const result = await processLeadSubmission(parsed.data, { origin, ip });
     if(process.env.NODE_ENV!=="test" && result.intent.flags.includes("ai_pending") && !result.routing.pauseMarketing){
-      after(async()=>{await retryLeadAi(result.id)});
+      if (!sheetsEnabled()) after(async()=>{await retryLeadAi(result.id)}); // shared sheets: founder may explicitly retry after the saved result
     }
     // The founder (or the Mac, where the founder screens are open) gets the full result.
     // Anyone else gets only their private link and their own card, never scores, routes or flags.
@@ -66,3 +67,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Could not save your sleep check" }, { status: 500 });
   }
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

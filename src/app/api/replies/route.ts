@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import {getSystemThresholds} from "@/lib/services/pipeline";
 import { desc } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { ensureDbReady, schema } from "@/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const tp = searchParams.get("touchpoint") ?? "all";
@@ -33,3 +34,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Failed to load replies" }, { status: 500 });
   }
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }

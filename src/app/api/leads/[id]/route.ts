@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -5,7 +6,7 @@ import { deleteLeadDataDPDP } from "@/lib/services/pipeline";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(
+async function handlePATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -74,7 +75,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   _req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -88,3 +89,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Deletion failed" }, { status: 500 });
   }
 }
+
+export async function PATCH(...args: Parameters<typeof handlePATCH>) { return withSheetRoute(true, () => handlePATCH(...args)); }
+
+export async function DELETE(...args: Parameters<typeof handleDELETE>) { return withSheetRoute(true, () => handleDELETE(...args)); }

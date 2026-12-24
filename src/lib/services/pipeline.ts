@@ -50,7 +50,8 @@ import type { LeadSubmitSchema } from "@/lib/domain/schemas";
 const runtime = globalThis as typeof globalThis & { sooSeed?: ReturnType<typeof runSeedIfEmpty> };
 async function dbWithSeed() {
   const db = await ensureDbReady();
-  await (runtime.sooSeed ??= runSeedIfEmpty(false).catch(e=>{delete runtime.sooSeed;throw e}));
+  if (getDbBackend() === "sheets") await runSeedIfEmpty(false);
+  else await (runtime.sooSeed ??= runSeedIfEmpty(false).catch(e=>{delete runtime.sooSeed;throw e}));
   return db;
 }
 
@@ -720,7 +721,7 @@ export async function fastForwardLead(params: {
     servingsRemaining: stageMeta.servings,
   });
 
-  const waRes=lead.phone && lead.whatsappOptIn ? await sendWhatsAppMessage({phone:lead.phone,text:draft.whatsappText,lastInboundAt:lead.lastInboundWaAt}) : null;
+  const waRes=getDbBackend() !== "sheets" && lead.phone && lead.whatsappOptIn ? await sendWhatsAppMessage({phone:lead.phone,text:draft.whatsappText,lastInboundAt:lead.lastInboundWaAt}) : null;
   if(variant){
     const line=variant.variantKey==="A"?PRODUCTS[prodId].ritualLine:APPROVED_CLAIMS_LIBRARY.find(c=>c.id==="ritual-3")!.text;
     draft.body=line+"\n\n"+draft.body.replace(line,"").trim();

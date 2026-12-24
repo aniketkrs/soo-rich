@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import {chosen,modelLabel} from "@/lib/ai/cloud";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -6,7 +7,7 @@ import { scoreEvalPredictions } from "@/lib/domain/learning";
 import { checkAiBudget,getSystemThresholds } from "@/lib/services/pipeline";
 import type { ArchetypeId } from "@/lib/domain/catalog";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const {promptId,candidate}=await request.json();
   const th=await getSystemThresholds();
   const db=await ensureDbReady();
@@ -43,3 +44,5 @@ export async function POST(request: Request) {
   await db.insert(schema.events).values({eventType:"prompt_eval_ran",actor:"system",promptVersion:pv.version,summary:message,detailJson:{...summary,calls,measured}});
   return Response.json({summary,measured,message});
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

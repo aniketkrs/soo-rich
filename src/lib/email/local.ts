@@ -1,3 +1,4 @@
+import { reserveSheetEmail, sheetsEnabled } from "@/db/sheets";
 
 
 export interface SendEmailInput {
@@ -101,7 +102,9 @@ function allowed(to: string) {
  */
 export async function sendEmail(input: SendEmailInput & { journeyUrl?: string }): Promise<SendEmailResult> {
   if (!realEmailOn()) return saveEmailPreview(input);
+  if (sheetsEnabled() && !(process.env.EMAIL_ALLOWLIST || "").trim()) return { deliveryStatus: "preview_only", note: "Shared sheet demo requires an explicit email allowlist." };
   if (!allowed(input.to)) return { deliveryStatus: "preview_only", note: "Address not on EMAIL_ALLOWLIST. Preview saved only." };
+  if (!(await reserveSheetEmail(input.to,input.subject,input.text))) return {deliveryStatus:"preview_only",note:"Identical email already reserved; no duplicate send."};
   const html = input.html ?? buildSooRichEmailHtml({ subject: input.subject, body: input.text.split("\n\nYour sleep journey")[0], unsubscribeUrl: input.unsubscribeUrl, confirmUrl: input.confirmUrl, journeyUrl: input.journeyUrl, live: true });
   try {
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {

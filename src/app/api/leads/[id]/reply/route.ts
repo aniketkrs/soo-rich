@@ -1,9 +1,10 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { processLeadReply } from "@/lib/services/pipeline";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(
+async function handlePOST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -25,3 +26,5 @@ export async function POST(
     return NextResponse.json({ error: "Reply failed" }, { status: 500 });
   }
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }

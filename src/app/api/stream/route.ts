@@ -1,3 +1,4 @@
+import { withSheetScope, sheetsEnabled } from "@/db/sheets";
 import { asc, desc, gt } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
 
@@ -11,12 +12,11 @@ export async function GET(request: Request) {
     async start(controller) {
       let lastId = 0;
       try {
-        const db = await ensureDbReady();
-        const latest = await db
+        const latest = await withSheetScope({write:false},async()=>{ const db = await ensureDbReady(); return await db
           .select()
           .from(schema.events)
           .orderBy(desc(schema.events.id))
-          .limit(1);
+          .limit(1); });
         lastId = latest[0]?.id ?? 0;
       } catch {}
 
@@ -26,13 +26,12 @@ export async function GET(request: Request) {
       const tick = async () => {
         if (closed) return;
         try {
-          const db = await ensureDbReady();
-          const fresh = await db
+          const fresh = await withSheetScope({write:false},async()=>{ const db = await ensureDbReady(); return await db
             .select()
             .from(schema.events)
             .where(gt(schema.events.id, lastId))
             .orderBy(asc(schema.events.id))
-            .limit(50);
+            .limit(50); });
           if (fresh.length > 0) {
             for (const ev of fresh) {
               lastId = Math.max(lastId, ev.id);
@@ -56,7 +55,7 @@ export async function GET(request: Request) {
         } catch {}
       };
 
-      const interval = setInterval(tick, 1100);
+      const interval = setInterval(tick, sheetsEnabled() ? 12000 : 1100);
       // Close gracefully after 55s on serverless; browser EventSource auto-reconnects
       const timeout = setTimeout(() => {
         if (!closed) {

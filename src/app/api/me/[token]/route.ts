@@ -1,3 +1,4 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { ensureDbReady, schema } from "@/db";
@@ -13,17 +14,21 @@ async function find(token: string) {
   return { db, lead: lead && !lead.deletedAt ? lead : null };
 }
 
-export async function GET(_req: Request, context: { params: Promise<{ token: string }> }) {
+async function handleGET(_req: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
   const { db, lead } = await find(token);
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(await buildMe(db, lead));
 }
 
-export async function DELETE(_req: Request, context: { params: Promise<{ token: string }> }) {
+async function handleDELETE(_req: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
   const { lead } = await find(token);
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const res = await deleteLeadDataDPDP(lead.id);
   return NextResponse.json({ ok: res.ok });
 }
+
+export async function GET(...args: Parameters<typeof handleGET>) { return withSheetRoute(false, () => handleGET(...args)); }
+
+export async function DELETE(...args: Parameters<typeof handleDELETE>) { return withSheetRoute(true, () => handleDELETE(...args)); }

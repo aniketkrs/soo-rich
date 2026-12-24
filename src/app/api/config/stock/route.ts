@@ -1,10 +1,11 @@
+import { withSheetRoute } from "@/db/sheets";
 import { NextResponse } from "next/server";
 import { ensureDbReady, schema } from "@/db";
 import { getStockState } from "@/lib/services/pipeline";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as { productId: string; inStock: boolean };
     const db = await ensureDbReady();
@@ -23,3 +24,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Stock toggle failed" }, { status: 500 });
   }
 }
+
+export async function POST(...args: Parameters<typeof handlePOST>) { return withSheetRoute(true, () => handlePOST(...args)); }
