@@ -70,8 +70,23 @@ props.set('mail_day_20261224','15');const n2={...req(subjects[3]),revision:2};as
  assert.equal(call({...fr,revision:4}).code,'mail_already_reserved');assert.equal(calls.length,4);
  const repeat={...req(secondSubject,fbody,founder),revision:4,activationId:activation};
  assert.equal(call(repeat).code,'mail_recipient_already_reserved');assert.equal(calls.length,4);
+ // Fixed follow-ups reach a granted recipient only after they confirm, at most three times.
+ const steps=['A small evening ritual for tonight','One quiet moment tonight','Which little ritual stayed with you?'];
+ const reserve=(s,to,subject,text)=>s.tables.system_config.push({key:'mail_fence_'+digest(to,subject,text),value_json:{reserved:true}});
+ let s3=call({action:'read'});
+ for(const subject of steps){reserve(s3,founder,subject,fbody);reserve(s3,third,subject,tBody);}
+ reserve(s3,founder,steps[0],fbody+'\nlater');
+ assert.equal(call({action:'commit',token:ac.token,revision:4,commitId:crypto.randomUUID(),tables:s3.tables}).revision,5);
+ const follow=(subject,text,to)=>({...req(subject,text,to),revision:5,activationId:activation});
+ assert.equal(call(follow(steps[0],tBody,third)).code,'mail_not_eligible');
+ assert.equal(call({...follow(steps[0],fbody,founder),activationId:undefined}).code,'mail_activation_required');
+ for(const subject of steps)assert.deepEqual(call(follow(subject,fbody,founder)),{ok:true,accepted:true});
+ assert.equal(call(follow(steps[0],fbody+'\nlater',founder)).code,'mail_followup_quota');
+ assert.equal(calls.length,7);calls.length=4;
  props.set('mail_activation_count_'+hash(activation),'10');
- const tr={...req(fsubject,tBody,third),revision:4,activationId:activation};
+ const tr={...req(fsubject,tBody,third),revision:5,activationId:activation};
  assert.equal(call(tr).code,'mail_activation_quota');assert.equal(calls.length,4);
+ props.set('SOO_MAILAPP_RECIPIENT_LIMIT','999');assert.equal(call(tr).code,'mail_activation_quota');
+ props.set('SOO_MAILAPP_RECIPIENT_LIMIT','20');assert.deepEqual(call(tr),{ok:true,accepted:true});
  assert.equal(call({action:'release',token:ac.token}).ok,true);
 console.log('PASS signed owner-only provider: UTF-8 digest/fence/live revision, canonical links, no arbitrary recipient/subject, prior failed result retry only, private dynamic consent/grant/activation, one per recipient/cap10, persistent at-most-once marker, uncertain failure redaction and quota.');

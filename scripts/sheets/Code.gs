@@ -108,6 +108,11 @@ function write_(id,current,tables,commitId) {
   try {Sheets.Spreadsheets.batchUpdate({requests:req},id);}
   catch(e){throw Error(apiFailure_('write_batch',e));}
 }
+// Optional Script Property override. Anything unset, malformed or above the ceiling keeps the default.
+function limit_(p,name,fallback,max) {
+  const value=(p.getProperty(name)||'').trim();
+  return /^[1-9]\d{0,2}$/.test(value)&&Number(value)<=max?Number(value):fallback;
+}
 // Explicit, private, bounded transactional demo sender. This is an explicit provider, not a
 // fallback or automatic resend. It never reads Gmail and has no CC/BCC support.
 // The caller must hold the live Sheet write lease and have committed the fence
@@ -132,13 +137,17 @@ function sendOwnerDemoEmail_(config,request,lease,live) {
   const isResult=/^Your Soo Rich archetype: .{1,100}$/.test(subject)||
     ['Your city waitlist','Your sleep check','Thinking of you — support is here','A quick note before anything else'].includes(subject);
   const isNugget=/^Your evening nugget [123]$/.test(subject);
-  if(!isResult&&!isRetry&&!isNugget)return {ok:false,code:'mail_invalid'};
-  // A private demo recipient may receive only their own standard scorecard
-  // once per activation, never retries, care/marketing drafts, or nuggets.
+  const isFollowUp=['A small evening ritual for tonight','One quiet moment tonight',
+    'Which little ritual stayed with you?'].includes(subject);
+  if(!isResult&&!isRetry&&!isNugget&&!isFollowUp)return {ok:false,code:'mail_invalid'};
+  // A demo recipient may receive only their own standard scorecard once per
+  // activation, then up to three fixed follow-ups after confirming email
+  // updates. Never retries, care/marketing drafts, or owner nuggets.
   const ordinaryResult=/^Your Soo Rich archetype: .{1,100}$/.test(subject)||
     ['Your city waitlist','Your sleep check'].includes(subject);
-  if(to!==owner&&(!ordinaryResult||!activation))return {ok:false,code:'mail_owner_only'};
-  if(ordinaryResult&&activation&&!same_(activation,request.activationId))
+  if(to!==owner&&(!(ordinaryResult||isFollowUp)||!activation))return {ok:false,code:'mail_owner_only'};
+  const needsGrant=activation&&(ordinaryResult||(isFollowUp&&to!==owner));
+  if(needsGrant&&!same_(activation,request.activationId))
     return {ok:false,code:'mail_activation_required'};
   const digest=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
     JSON.stringify([to,subject,text]),Utilities.Charset.UTF_8));
@@ -154,39 +163,48 @@ function sendOwnerDemoEmail_(config,request,lease,live) {
   const lead=snap.tables.leads.find(r=>r.public_token===token&&String(r.email||'').toLowerCase()===to);
   if(!lead||lead.is_seed||lead.is_spam||lead.deleted_at||lead.unsubscribed_at||!lead.email_consent||
     ['blocked_abuse','blocked_spam'].includes(lead.route))return {ok:false,code:'mail_owner_only'};
-  if(isNugget&&(!lead.double_opt_in_confirmed||lead.marketing_paused))return {ok:false,code:'mail_not_eligible'};
+  if((isNugget||isFollowUp)&&(!lead.double_opt_in_confirmed||lead.marketing_paused))return {ok:false,code:'mail_not_eligible'};
   if(isRetry&&!snap.tables.messages.some(m=>m.lead_id===lead.id&&m.kind==='result_email'&&
-    m.delivery_status==='preview_only'&&!m.provider_message_id))return {ok:false,code:'mail_not_eligible'};
+    ['preview_only','failed'].includes(m.delivery_status)&&!m.provider_message_id))return {ok:false,code:'mail_not_eligible'};
   const fence=snap.tables.system_config.find(r=>r.key==='mail_fence_'+attemptId&&r.value_json&&r.value_json.reserved===true);
   if(!fence)return {ok:false,code:'mail_fence_missing'};
   const attemptKey='mail_attempt_'+attemptId;
   if(p.getProperty(attemptKey))return {ok:false,code:'mail_already_reserved'};
-  // Each initial result needs a durable grant written by the app only after
-  // validating the private demo access gate and consent. No public relay.
-  let recipientKey='',activationCountKey='',activationCount=0;
-  if(ordinaryResult&&activation){
+  // Each result or follow-up needs a durable grant, written by the app only
+  // after its invite or daily-limit gate and consent. No open relay.
+  let recipientKey='',activationCountKey='',activationCount=0,followUpKey='',followUpCount=0;
+  if(needsGrant){
     const recipientHash=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,to,Utilities.Charset.UTF_8));
     const activationHash=hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,activation,Utilities.Charset.UTF_8));
     const grant=snap.tables.system_config.find(r=>r.key==='mail_demo_grant_'+lead.id&&r.value_json&&
       r.value_json.activation_id===activation&&same_(r.value_json.recipient_hash,recipientHash));
     if(!grant)return {ok:false,code:'mail_private_demo_required'};
-    recipientKey='mail_recipient_'+activationHash+'_'+recipientHash;
-    activationCountKey='mail_activation_count_'+activationHash;
-    if(p.getProperty(recipientKey))return {ok:false,code:'mail_recipient_already_reserved'};
-    activationCount=Number(p.getProperty(activationCountKey)||'0');
-    if(!Number.isSafeInteger(activationCount)||activationCount<0||activationCount>=10)
-      return {ok:false,code:'mail_activation_quota'};
+    if(isFollowUp){
+      followUpKey='mail_followups_'+activationHash+'_'+recipientHash;
+      followUpCount=Number(p.getProperty(followUpKey)||'0');
+      if(!Number.isSafeInteger(followUpCount)||followUpCount<0||followUpCount>=3)
+        return {ok:false,code:'mail_followup_quota'};
+    }else{
+      recipientKey='mail_recipient_'+activationHash+'_'+recipientHash;
+      activationCountKey='mail_activation_count_'+activationHash;
+      if(p.getProperty(recipientKey))return {ok:false,code:'mail_recipient_already_reserved'};
+      activationCount=Number(p.getProperty(activationCountKey)||'0');
+      if(!Number.isSafeInteger(activationCount)||activationCount<0||
+         activationCount>=limit_(p,'SOO_MAILAPP_RECIPIENT_LIMIT',10,50))
+        return {ok:false,code:'mail_activation_quota'};
+    }
   }
   // Conservative additional per-day cap, including owner retry/nuggets.
   const day=Utilities.formatDate(new Date(),'Asia/Kolkata','yyyyMMdd'),dayKey='mail_day_'+day;
   const count=Number(p.getProperty(dayKey)||'0');
-  if(!Number.isSafeInteger(count)||count<0||count>=15)return {ok:false,code:'mail_quota'};
+  if(!Number.isSafeInteger(count)||count<0||count>=limit_(p,'SOO_MAILAPP_DAILY_LIMIT',15,60))return {ok:false,code:'mail_quota'};
   try {if(MailApp.getRemainingDailyQuota()<1)return {ok:false,code:'mail_quota'};}
   catch(_){return {ok:false,code:'mail_provider_unavailable'};}
   // Store reservation BEFORE delivery, even if the call fails or the response
   // is lost. The marker consists solely of a digest and UTC timestamp.
   const props={};props[attemptKey]=String(Date.now());props[dayKey]=String(count+1);
   if(recipientKey){props[recipientKey]=String(Date.now());props[activationCountKey]=String(activationCount+1);}
+  if(followUpKey)props[followUpKey]=String(followUpCount+1);
   p.setProperties(props,false);
   try {
     MailApp.sendEmail({to,subject,body:text,name:'Soo Rich (concept demo)'});
