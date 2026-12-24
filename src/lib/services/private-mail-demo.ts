@@ -15,9 +15,16 @@ export function verifiedDemoInvite(candidate:unknown,env:Record<string,string|un
 }
 const digest=(s:string)=>createHash("sha256").update(s).digest("hex");
 type Lead = typeof schema.leads.$inferSelect;
+/** A short optional answer is not spam or a reason to market: only the requested scorecard. */
+export function shortNoteResultOnly(lead:Pick<Lead,"route"|"flagsJson"|"marketingPaused"|"needsHumanReview">){
+  return lead.route==="human_review"&&lead.marketingPaused&&lead.needsHumanReview&&lead.flagsJson.includes("empty_or_short")
+      &&lead.flagsJson.every(flag=>flag==="empty_or_short");
+}
 /** Writes a grant only for a valid invite and a saved normal consented signup. Caller holds Sheet write lease. */
 export async function grantPrivateDemoResult(config:NonNullable<ReturnType<typeof activePrivateDemo>>,lead:Lead,ip:string,now=Date.now()){
-  if(!lead.emailConsent||lead.unsubscribedAt||lead.deletedAt||lead.marketingPaused||lead.isSpam||lead.isSeed||lead.needsHumanReview||!["founding_tester","archetype_nurture","launch_updates","city_waitlist"].includes(lead.route))return false;
+  if(!lead.emailConsent||lead.unsubscribedAt||lead.deletedAt||lead.isSpam||lead.isSeed)return false;
+  const normal=!lead.marketingPaused&&!lead.needsHumanReview&&["founding_tester","archetype_nurture","launch_updates","city_waitlist"].includes(lead.route);
+  if(!normal&&!shortNoteResultOnly(lead))return false;
   const recipientHash=digest(lead.email.trim().toLowerCase());
   const ipHash=createHmac("sha256",config.secret).update(ip.trim()||"unknown").digest("hex");
   const key="mail_demo_activation_"+digest(config.id);

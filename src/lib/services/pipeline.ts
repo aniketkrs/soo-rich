@@ -1,6 +1,6 @@
 import {chosen,modelLabel,selection,dailyCap,usageDate} from "@/lib/ai/cloud";
 import crypto from "node:crypto";
-import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, isNull, or, sql } from "drizzle-orm";
 import { ensureDbReady, getDbBackend, schema, usesTemporaryStorage } from "@/db";
 import { founderGate } from "@/lib/founder-auth";
 import { runSeedIfEmpty } from "@/db/seed";
@@ -41,7 +41,8 @@ import {
 } from "@/lib/ai/engine";
 import { embedTextIfLive, getActiveAiProviderLabel, isLiveAiAvailable } from "@/lib/ai/sdk-adapter";
 import { sendEmail } from "@/lib/email/local";
-import { verifiedDemoInvite, grantPrivateDemoResult } from "@/lib/services/private-mail-demo";
+import { verifiedDemoInvite, grantPrivateDemoResult, shortNoteResultOnly } from "@/lib/services/private-mail-demo";
+import { submissionAbuseSignals } from "@/lib/domain/submission-abuse";
 import { buildClickToChatUrl, getWhatsAppConfig, sendWhatsAppMessage } from "@/lib/whatsapp";
 import { sendFounderAlert } from "@/lib/alerts";
 import { getAppBaseUrl } from "@/lib/utils";
@@ -159,23 +160,15 @@ export async function processLeadSubmission(
   const cleanPhone = phoneCheck.valid ? phoneCheck.normalized : null;
   const extraFlags: FlagCode[] = [];
 
-  // Anti-bot: honeypot or instant submit (< 1.2s)
-  if (input.website && input.website.trim().length > 0) {
-    extraFlags.push("bot_burst");
-  }
-  if (input.formLoadedAt && Date.now() - input.formLoadedAt < 900) {
-    extraFlags.push("bot_burst");
-  }
+  // Explicit honeypot/API field, monotonic short duration, and server-side burst.
+  // The old wall-clock comparison incorrectly blocked clients whose clocks ran fast.
   if (isDisposableEmail(cleanEmail)) extraFlags.push("disposable_email");
   if (input.phone && input.phone.trim() && !phoneCheck.valid) extraFlags.push("fake_phone");
-
-  // Simple rate-limit bot-burst check: >= 8 real signups in last 60s
-  const oneMinAgo = new Date(Date.now() - 60_000);
-  const recentBurst = await db
-    .select({ id: schema.leads.id })
-    .from(schema.leads)
-    .where(and(eq(schema.leads.isSeed, false), gte(schema.leads.createdAt, oneMinAgo)));
-  if (recentBurst.length >= 8) extraFlags.push("bot_burst");
+  const serverNow=new Date(),oneMinAgo=new Date(serverNow.getTime()-60_000);
+  const recentBurst=await db.select({id:schema.leads.id}).from(schema.leads)
+    .where(and(eq(schema.leads.isSeed,false),gte(schema.leads.createdAt,oneMinAgo),lte(schema.leads.createdAt,serverNow)));
+  const antiAbuse=submissionAbuseSignals(input,recentBurst.length);
+  if(antiAbuse.botBurst)extraFlags.push("bot_burst");
 
   // Rules: Quiz scoring (never asks concern twice!)
   const quiz = scoreQuiz(input.quizAnswers);
@@ -382,6 +375,7 @@ export async function processLeadSubmission(
       intent_score: intentRes.intent.intent_score,
       confidence: intentRes.intent.confidence,
       flags: allFlags,
+      antiAbuseReasons: antiAbuse.reasons, // fixed labels only, no trap text or timestamps
       route: routing.route,
       reasons: intentRes.intent.reasons,
     },
@@ -416,6 +410,14 @@ export async function processLeadSubmission(
           : "result_email",
   });
 
+  // Empty/short optional context may need human review, but the explicitly requested
+  // numeric quiz result remains transactional. No marketing consent link while paused.
+  const shortResultOnly=shortNoteResultOnly({route:routing.route,flagsJson:allFlags,marketingPaused:routing.pauseMarketing,needsHumanReview:routing.needsHumanReview});
+  if(shortResultOnly){
+    draft.subject="Your sleep check";
+    draft.body="Your sleep check score: "+quiz.sleepScore+"/100 (a quiz-based reflection, not a medical assessment). Your check is saved for review; no marketing notes will be sent while it is paused.";
+    draft.claimCheck=checkClaimsByRules(draft.body);
+  }
   // Send requested result email immediately (unless abusive/spam!); marketing waits for founder approval!
   const unsubUrl = `${origin}/unsubscribe/${publicToken}`;
   const confirmUrl = `${origin}/confirm/${publicToken}`;
@@ -436,9 +438,9 @@ export async function processLeadSubmission(
           journeyUrl,
           to: cleanEmail,
           subject: draft.subject,
-          text: `${draft.body}\n\nYour sleep journey & shareable card: ${journeyUrl}\nConfirm email updates (double opt-in): ${confirmUrl}\nUnsubscribe anytime: ${unsubUrl}`,
+          text: `${draft.body}\n\nYour sleep journey & shareable card: ${journeyUrl}${routing.pauseMarketing?"":`\nConfirm email updates (double opt-in): ${confirmUrl}`}\nUnsubscribe anytime: ${unsubUrl}`,
           unsubscribeUrl: unsubUrl,
-          confirmUrl,
+          confirmUrl: routing.pauseMarketing?undefined:confirmUrl,
         })
       : { deliveryStatus: "preview_only" as const, note: "Email consent not checked — preview saved only." };
 
@@ -515,7 +517,7 @@ export async function processLeadSubmission(
       actor: intentRes.meta.mode==="live_llm"?"ai":"rule",
       promptVersion: activePrompt.version,
       summary: `${input.name} ${merged ? "returned (merged)" : "just joined"}. Intent ${intentRes.intent.intent_score}. ${archName}. Route: ${routeLabel}.`,
-      detailJson: { intentScore: intentRes.intent.intent_score, route: routing.route, flags: allFlags },
+      detailJson: { intentScore: intentRes.intent.intent_score, route: routing.route, flags: allFlags, antiAbuseReasons: antiAbuse.reasons },
     },
     {
       leadId,
