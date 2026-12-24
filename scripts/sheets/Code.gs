@@ -68,9 +68,27 @@ function load_(id) {
   });
   return {revision:meta[1][0],commitId:meta[1][1],tables};
 }
+// Classify provider exceptions without exposing their message, sheet ID, cell
+// values, JSON payload, credentials or other request data in a response/log.
+function apiFailure_(phase,e) {
+  const m=String(e&&e.message||e||'').toLowerCase();
+  const kind=/permission|forbidden|unauthori|insufficient|\b403\b/.test(m)?'permission'
+    :/quota|rate.?limit|resource.?exhausted|\b429\b/.test(m)?'quota'
+    :/invalid|bad request|out of bounds|unknown field|\b400\b/.test(m)?'invalid'
+    :/not found|\b404\b/.test(m)?'not_found'
+    :/timeout|deadline|temporar|backend|internal error|\b50[0234]\b/.test(m)?'transient':'failed';
+  return phase+'_'+kind;
+}
+function safeFailure_(phase,e) {
+  const m=String(e&&e.message||'');
+  if(/^(?:invalid_snapshot|snapshot_limit|corrupt|(?:read|write_props|write_batch)_(?:permission|quota|invalid|not_found|transient|failed))$/.test(m)) return m;
+  return phase==='read'?apiFailure_('read',e):'storage_error';
+}
 function write_(id,current,tables,commitId) {
   if(!tables||Object.keys(tables).sort().join('|')!==TABLES.slice().sort().join('|'))throw Error('invalid_snapshot');
-  const map=props_(id), req=[];
+  let map;
+  try {map=props_(id);}catch(e){throw Error(apiFailure_('write_props',e));}
+  const req=[];
   TABLES.forEach(n=>{
     const h=headers_(n), rows=tables[n];
     if(!Array.isArray(rows)|| rows.length>MAX_ROWS)throw Error('snapshot_limit');
@@ -87,7 +105,8 @@ function write_(id,current,tables,commitId) {
   });
   req.push({updateCells:{start:{sheetId:map[META].sheetId,rowIndex:1,columnIndex:0},rows:[row_([current.revision+1,commitId])],fields:'userEnteredValue'}});
   // A single atomic API call writes all tables and revision; also clears removed rows.
-  Sheets.Spreadsheets.batchUpdate({requests:req},id);
+  try {Sheets.Spreadsheets.batchUpdate({requests:req},id);}
+  catch(e){throw Error(apiFailure_('write_batch',e));}
 }
 function doGet(){return json_({ok:false,code:'unauthorized'});}
 function doPost(e){
@@ -97,23 +116,24 @@ function doPost(e){
     if(!e?.postData?.contents || e.postData.contents.length>3000000) return json_({ok:false,code:'invalid'});
     const envelope=JSON.parse(e.postData.contents);
     if(typeof envelope.payload!=='string'||typeof envelope.signature!=='string')return json_({ok:false,code:'unauthorized'});
-    const expected=hex_(Utilities.computeHmacSha256Signature(envelope.payload,config.secret));
+    const expected=hex_(Utilities.computeHmacSha256Signature(envelope.payload,config.secret,Utilities.Charset.UTF_8));
     if(!same_(expected,envelope.signature))return json_({ok:false,code:'unauthorized'});
     request=JSON.parse(envelope.payload);
     if(!Number.isSafeInteger(request.at)||Math.abs(Date.now()-request.at)>60000||!/^[-a-f0-9]{36}$/.test(request.nonce||''))return json_({ok:false,code:'unauthorized'});
   }catch(_){return json_({ok:false,code:'unauthorized'});}
   const {p,id}=config, lock=LockService.getScriptLock();
   if(!lock.tryLock(5000))return json_({ok:false,code:'busy'});
+  let phase='dispatch';
   try {
     const cache=CacheService.getScriptCache(),nonce='nonce:'+request.nonce;
     if(cache.get(nonce))return json_({ok:false,code:'replay'});
     cache.put(nonce,'1',120);
     const lease=JSON.parse(p.getProperty('lease')||'null');
     const live=lease&&lease.expires>Date.now();
-    if(request.action==='read')return json_({ok:true,...load_(id)});
+    if(request.action==='read'){phase='read';return json_({ok:true,...load_(id)});}
     if(request.action==='acquire'){
       if(live)return json_({ok:false,code:'busy'});
-      const snap=load_(id), token=Utilities.getUuid();
+      phase='read';const snap=load_(id), token=Utilities.getUuid();phase='dispatch';
       p.setProperty('lease',JSON.stringify({token,expires:Date.now()+180000}));
       return json_({ok:true,...snap,token});
     }
@@ -122,13 +142,13 @@ function doPost(e){
       return json_({ok:true});
     }
     if(request.action==='commit'){
-      const snap=load_(id);
+      phase='read';const snap=load_(id);phase='dispatch';
       if(snap.commitId===request.commitId)return json_({ok:true,revision:snap.revision});
       if(!live||!same_(lease.token,request.token)||request.revision!==snap.revision||!/^[-a-f0-9]{36}$/.test(request.commitId||''))return json_({ok:false,code:'conflict'});
-      write_(id,snap,request.tables,request.commitId);
+      phase='write';write_(id,snap,request.tables,request.commitId);phase='dispatch';
       p.setProperty('lease',JSON.stringify({token:lease.token,expires:Date.now()+180000}));
       return json_({ok:true,revision:snap.revision+1});
     }
     return json_({ok:false,code:'invalid'});
-  }catch(_){return json_({ok:false,code:'storage_error'});}finally{lock.releaseLock();}
+  }catch(e){const code=safeFailure_(phase,e);console.error('Soo Rich Sheet failure: '+code);return json_({ok:false,code});}finally{lock.releaseLock();}
 }

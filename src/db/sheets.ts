@@ -72,13 +72,30 @@ async function snapshotRows(client: PGlite): Promise<Tables> {
   }));
   return Object.fromEntries(rows) as Tables;
 }
+// Only known, non-data-bearing webhook categories may appear in logs.
+function safeCommitCode(value:unknown) {
+  const code=typeof value==="string"?value:"";
+  return /^(?:busy|conflict|unauthorized|replay|invalid|invalid_snapshot|snapshot_limit|corrupt|storage_error|transport_unavailable|(?:read|write_props|write_batch)_(?:permission|quota|invalid|not_found|transient|failed))$/.test(code)?code:"unknown";
+}
 async function commit(ctx: Ctx, call: Transport) {
   if(!ctx.write||!ctx.snapshot.token)throw Error("Shared sheet write outside lease.");
   const tables=await snapshotRows(ctx.client), commitId=randomUUID();
   const data={action:"commit",token:ctx.snapshot.token,revision:ctx.snapshot.revision,commitId,tables};
-  let result: Record<string,unknown>;
-  try {result=await call(data);} catch {result=await call(data);} // same id, no duplicate commit
-  if(result.ok!==true||result.revision!==ctx.snapshot.revision+1)throw Error("Shared sheet write conflict or unavailable.");
+  // Only an unknown transport outcome or a known transient remote response can
+  // be retried. Reuse the commit ID and sign each attempt with a fresh nonce.
+  // A different owner/expired revision is never retried as a new mutation.
+  let result: Record<string,unknown> = {};
+  const retryable = new Set(["busy","read_quota","read_transient","write_props_quota","write_props_transient","write_batch_quota","write_batch_transient"]);
+  for (let attempt=0;attempt<3;attempt++) {
+    try { result=await call(data); }
+    catch { result={code:"transport_unavailable"}; }
+    if(result.ok===true)break;
+    if(attempt===2 || !(result.code==="transport_unavailable"||retryable.has(String(result.code))))break;
+    await new Promise(r=>setTimeout(r,400*(attempt+1)));
+  }
+  const code = safeCommitCode(result.code);
+  if(result.ok!==true||result.revision!==ctx.snapshot.revision+1)
+    throw Error("Shared sheet write conflict or unavailable ("+(result.ok===true?"bad_revision":code)+").");
   ctx.snapshot={...ctx.snapshot,tables,revision:Number(result.revision)};
 }
 type ScopeOptions={write:boolean; transport?:Transport; shouldCommit?:(value:unknown)=>boolean};
