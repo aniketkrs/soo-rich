@@ -9,7 +9,7 @@ export interface LiveMetrics {
   totalLeads: number;
   realLeads: number;
   seedLeads: number;
-  highIntentPct: number;
+  highIntentPct: number | null;
   emailsOpened: number;
   totalReferrals: number;
   aiVsFounderAgreementPct: number;
@@ -68,7 +68,7 @@ export function LiveCountersBar({
     },
     {
       label: "High intent",
-      value: metrics ? `${metrics.highIntentPct}%` : "—",
+      value: metrics?.highIntentPct != null ? `${metrics.highIntentPct}%` : "—",
       icon: Sparkles,
       accent: "text-[#F8D89B]",
     },

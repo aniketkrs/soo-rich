@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BookOpen, Brain, ClipboardCheck, FlaskConical, Inbox, LayoutDashboard, Mail, Menu, MessageSquareText, Plug, Scale, ShieldAlert, Sparkles, Users, X } from "lucide-react";
+import { useDesk } from "./useDesk";
 
 // Founder desk navigation. It never links to the user screen.
 const DESK = [
@@ -21,37 +22,16 @@ const SYSTEM = [
   { href: "/docs", label: "Brief", icon: BookOpen },
 ];
 
-type Counts = { approvals: number; replies: number; review: number };
-
 export function FounderShell({ children }: { children: React.ReactNode }) {
   const path = usePathname() ?? "/dashboard";
   const [menuOpen, setMenuOpen] = useState(false);
-  const [counts, setCounts] = useState<Counts | null>(null);
-  const [host, setHost] = useState<{ temporary: boolean; signIn: boolean; backend?: string } | null>(null);
-  useEffect(() => {
-    fetch("/api/metrics", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((m) => setHost({ temporary: !!m.temporaryStorage, signIn: !!m.founderSignIn, backend: m.dbBackend }))
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      Promise.all([
-        fetch("/api/leads?filter=pending", { cache: "no-store" }).then((r) => r.json()),
-        fetch("/api/leads?filter=review", { cache: "no-store" }).then((r) => r.json()),
-        fetch("/api/replies", { cache: "no-store" }).then((r) => r.json()),
-      ])
-        .then(([p, rv, rp]) => {
-          if (!live) return;
-          const open = (rp.replies ?? []).filter((x: { draftStatus: string; isComplaint: boolean; isDeliveryDelay: boolean; isSeed: boolean }) => !x.isSeed && x.draftStatus === "pending").length;
-          setCounts({ approvals: (p.leads ?? []).length, review: (rv.leads ?? []).length, replies: open });
-        })
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 15000);
-    return () => { live = false; clearInterval(t); };
-  }, [path]);
+  const { leads, replies, metrics } = useDesk(true); // the badges count real people, not the sample ones
+  const counts = leads && {
+    approvals: leads.filter((l) => l.pendingMessage).length,
+    review: leads.filter((l) => l.needsHumanReview && !l.resolvedAt).length,
+    replies: replies.filter((r) => !r.isSeed && r.draftStatus === "pending").length,
+  };
+  const host = metrics && { temporary: metrics.temporaryStorage, signIn: metrics.founderSignIn, backend: metrics.dbBackend };
   const item = (n: (typeof DESK)[number] | (typeof SYSTEM)[number]) => {
     const active = n.href === "/dashboard" ? path === "/dashboard" : path.startsWith(n.href);
     const c = "count" in n && n.count && counts ? counts[n.count] : 0;

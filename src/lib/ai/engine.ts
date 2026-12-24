@@ -32,6 +32,7 @@ import {
   REPLY_V1,
   DIGEST_V1,
 } from "@/lib/ai/prompts";
+import { eveningTip } from "@/lib/domain/evening-tips";
 import { callLocalJson, getAiProviderKind, isLiveAiAvailable } from "@/lib/ai/sdk-adapter";
 
 export interface AiCallMeta {
@@ -359,10 +360,12 @@ export function buildSafeTemplateMessage(params: {
   followUpQuestion?: string;
   sleepScore?: number; // deterministic quiz score for requested result mail only
 }): { subject: string; body: string; whatsappText: string; usedClaimIds: string[] } {
-  const firstName = params.name.trim().split(/\s+/)[0] || "there";
+  // A name or note is typed by whoever fills in the form, so nothing that looks like a link reaches an inbox.
+  const typedName = params.name.trim().split(/\s+/)[0] || "";
+  const firstName = /^[\p{L}\p{M}'’-]{1,30}$/u.test(typedName) ? typedName : "there";
   const arch = ARCHETYPES[params.archetype] ?? ARCHETYPES.overthinker;
   const prod = PRODUCTS[params.product] ?? PRODUCTS["chocolate-fudge"];
-  const snippet = !checkClaimsByRules(params.note).passed ? "" : params.note.trim().slice(0, 64).replace(/\s+/g, " ");
+  const snippet = !checkClaimsByRules(params.note).passed || /:\/\/|www\.|\w\.[a-z]{2,}/i.test(params.note) ? "" : params.note.trim().slice(0, 64).replace(/\s+/g, " ");
 
   if (params.route === "distress_helpline") {
     return {
@@ -390,7 +393,7 @@ export function buildSafeTemplateMessage(params: {
     ? "Your sleep check score: " + params.sleepScore + "/100 (a quiz-based reflection, not a medical assessment)."
     : "";
   if (params.route === "city_waitlist") {
-    const body="Your place on the city waitlist is saved. We don’t have a delivery date for your area." + (scoreLine ? "\n\n" + scoreLine : "");
+    const body="Your place on the city waitlist is saved. We don’t have a delivery date for your area." + (scoreLine ? `\n\n${scoreLine}\n\nYour quiz matched ${arch.name}. A small thing to try tonight: ${eveningTip(params.archetype)}` : "");
     return {subject:"Your city waitlist",body,whatsappText:body,usedClaimIds:[]};
   }
   if (params.kind === "night_2") {
@@ -445,6 +448,7 @@ export function buildSafeTemplateMessage(params: {
   const echoLine = /gift|parents|maa ke liye|उपहार/i.test(params.note) ? "You’re choosing a gift. Let the person opening it choose their own ritual.\n\n" : snippet
     ? `You wrote: "${snippet}${params.note.trim().length > 64 ? "…" : ""}" — thank you for telling us plainly.\n\n`
     : "";
+  const tipLine = scoreLine ? `A small thing to try tonight: ${eveningTip(params.archetype)}\n\n` : "";
   const followUp = params.followUpQuestion ? `\n\n${params.followUpQuestion}` : "";
   const signupLine = scoreLine && ["founding_tester", "archetype_nurture", "launch_updates"].includes(params.route)
     ? "Your Soo Rich concept waitlist signup is saved. Confirm your email to receive optional follow-ups.\n\n" + scoreLine + "\n\n"
@@ -452,7 +456,7 @@ export function buildSafeTemplateMessage(params: {
 
   return {
     subject: `Your Soo Rich archetype: ${arch.name}`,
-    body: `Hi ${firstName},\n\n${signupLine}${echoLine}Your quiz matched ${arch.name} — "${arch.tagline}"\n\nSoo Rich makes taste-first evening confectionery designed for the last hour of your day. Based on what you shared, we think ${prod.name} fits best: ${prod.ritualLine}${followUp}\n\nLaunching early 2027 out of Gurugram — built honestly with our first 200 Founding testers.`,
+    body: `Hi ${firstName},\n\n${signupLine}${echoLine}Your quiz matched ${arch.name} — "${arch.tagline}"\n\n${tipLine}Soo Rich makes taste-first evening confectionery designed for the last hour of your day. Based on what you shared, we think ${prod.name} fits best: ${prod.ritualLine}${followUp}\n\nLaunching early 2027 out of Gurugram — built honestly with our first 200 Founding testers.`,
     whatsappText: `Hi ${firstName} — your Soo Rich result is ${arch.name}. Best first fit: ${prod.name}. ${prod.ritualLine}`,
     usedClaimIds: ["brand-1", "brand-2", "ritual-1"],
   };

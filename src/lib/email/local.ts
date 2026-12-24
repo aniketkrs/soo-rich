@@ -1,4 +1,5 @@
-import { reserveSheetEmail, sheetsEnabled, sendSheetOwnerDemoEmail } from "@/db/sheets";
+import { releaseSheetEmail, reserveSheetEmail, sheetsEnabled, sendSheetOwnerDemoEmail } from "@/db/sheets";
+import { FOLLOW_UP_SUBJECTS } from "@/lib/domain/follow-up-content";
 
 
 export interface SendEmailInput {
@@ -9,13 +10,36 @@ export interface SendEmailInput {
   unsubscribeUrl?: string;
   confirmUrl?: string;
   demoActivationId?: string; // internal-only; never copied from public request
+  /** Runs once the reservation (and everything saved before it) is durable, just before the provider is called. */
+  onReserved?: () => Promise<void> | void;
 }
 
 export interface SendEmailResult {
   deliveryStatus: "sent" | "preview_only" | "failed";
   providerMessageId?: string;
   note: string;
+  /** True only when the provider refused before attempting delivery for a reason that passes on its own. */
+  retrySafe?: boolean;
 }
+
+/** Plain founder-facing reasons for the script's refusal codes. None of these reached a mailbox. */
+const REFUSED_BEFORE_SENDING: Record<string, { note: string; retrySafe?: boolean }> = {
+  mail_quota: { note: "Not sent: today's sending limit is used up.", retrySafe: true },
+  mail_provider_unavailable: { note: "Not sent: Google mail was unavailable.", retrySafe: true },
+  busy: { note: "Not sent: the mail script was busy.", retrySafe: true },
+  read_quota: { note: "Not sent: the private Sheet was rate limited.", retrySafe: true },
+  read_transient: { note: "Not sent: the private Sheet was unavailable.", retrySafe: true },
+  conflict: { note: "Not sent: the record changed before the send.", retrySafe: true },
+  mail_activation_quota: { note: "Not sent: this demo's recipient limit is used up." },
+  mail_activation_required: { note: "Not sent: the mail script's activation ID does not match the app." },
+  mail_private_demo_required: { note: "Not sent: no sending permission is recorded for this person." },
+  mail_owner_only: { note: "Not sent: the installed mail script allows this message for the owner only." },
+  mail_not_eligible: { note: "Not sent: consent or journey status does not allow it." },
+  mail_invalid: { note: "Not sent: the installed mail script does not recognise this message. Redeploy scripts/sheets/Code.gs." },
+  mail_fence_missing: { note: "Not sent: the duplicate guard was missing." },
+  mail_followup_quota: { note: "Not sent: this person already had the maximum follow-ups." },
+};
+const ALREADY_ATTEMPTED = new Set(["mail_already_reserved", "mail_recipient_already_reserved"]);
 
 function escapeHtml(raw: string): string {
   return raw
@@ -105,8 +129,9 @@ export function permittedMailAppRecipient(to:string,subject:string,env:Record<st
   return !!env.SOO_MAILAPP_ALLOWED_EMAILS?.split(",").map(v=>v.trim().toLowerCase()).includes(recipient)
       && /^(?:Your Soo Rich archetype: [^\r\n]{1,100}|Your city waitlist|Your sleep check)$/.test(subject);
 }
+function isFollowUpSubject(subject:string){return (FOLLOW_UP_SUBJECTS as readonly string[]).includes(subject);}
 export function allowedOwnerMailContent(subject:string,text:string){
-  if(!/^(?:Owner demo retry: )?Your Soo Rich archetype: [^\r\n]{1,100}$|^Your city waitlist$|^Your sleep check$|^Your evening nugget [123]$/.test(subject)||subject.length>150||text.length>8000)return false;
+  if(!isFollowUpSubject(subject)&&!/^(?:Owner demo retry: )?Your Soo Rich archetype: [^\r\n]{1,100}$|^Your city waitlist$|^Your sleep check$|^Your evening nugget [123]$/.test(subject)||subject.length>150||text.length>8000)return false;
   const links=text.match(/https?:\/\/[^\s]+/g)||[];
   return links.length>=2 && links.every(link=>/^https:\/\/soo-rich\.vercel\.app\/(?:result|confirm|unsubscribe)\/[A-Za-z0-9_-]{8,128}$/.test(link))
     && links.some(link=>link.includes("/result/"))&&links.some(link=>link.includes("/unsubscribe/"));
@@ -133,19 +158,28 @@ export async function sendEmail(input: SendEmailInput & { journeyUrl?: string })
   const ownerMode=process.env.SOO_EMAIL_MODE==="apps_script_owner";
   const activation=process.env.SOO_MAILAPP_ACTIVATION_ID||"";
   const ordinaryResult=/^(?:Your Soo Rich archetype: [^\r\n]{1,100}|Your city waitlist|Your sleep check)$/.test(input.subject);
-  const dynamic=ownerMode&&!!activation&&ordinaryResult;
+  // With an activation configured, a scorecard needs a recorded grant. So does a follow-up to anyone but the owner.
+  const toOwner=input.to.trim().toLowerCase()===ownerMailAppAddress();
+  const dynamic=ownerMode&&!!activation&&(ordinaryResult||(isFollowUpSubject(input.subject)&&!toOwner));
   const inviteVerified=dynamic&&input.demoActivationId===activation;
-  if(dynamic&&!inviteVerified)return {deliveryStatus:"preview_only",note:"Private demo invitation not validated or limit reached. Preview only."};
+  if(dynamic&&!inviteVerified)return {deliveryStatus:"preview_only",note:"Preview only: this address has no sending permission in this demo."};
   if(!inviteVerified&&!allowed(input.to))return {deliveryStatus:"preview_only",note:"Address not on EMAIL_ALLOWLIST. Preview saved only."};
   if(ownerMode && ((!inviteVerified&&!permittedMailAppRecipient(input.to,input.subject))||!allowedOwnerMailContent(input.subject,input.text)))return {deliveryStatus:"preview_only",note:"MailApp demo permits only explicitly listed transactional results and owner nuggets."};
   if (!(await reserveSheetEmail(ownerMode?input.to.trim().toLowerCase():input.to,input.subject,input.text))) return {deliveryStatus:"preview_only",note:"Identical email already reserved; no duplicate send."};
+  await input.onReserved?.();
   if(ownerMode){
+    const to=input.to.trim().toLowerCase();
     try {
-      const accepted=await sendSheetOwnerDemoEmail({to:input.to.trim().toLowerCase(),subject:input.subject,text:input.text,activationId:inviteVerified?activation:undefined});
-      return accepted?{deliveryStatus:"sent",note:"Accepted by Google MailApp (owner demo); inbox receipt not verified."}:{deliveryStatus:"preview_only",note:"MailApp did not confirm acceptance; no automatic retry."};
-    } catch {
-      return {deliveryStatus:"preview_only",note:"MailApp acceptance uncertain; no automatic retry."};
-    }
+      const {accepted,code}=await sendSheetOwnerDemoEmail({to,subject:input.subject,text:input.text,activationId:inviteVerified?activation:undefined});
+      if(accepted)return {deliveryStatus:"sent",note:"Accepted by Google MailApp; inbox receipt not verified."};
+      if(ALREADY_ATTEMPTED.has(code))return {deliveryStatus:"preview_only",note:"An email was already sent to this address in this demo; no duplicate."};
+      const refusal=REFUSED_BEFORE_SENDING[code];
+      if(refusal){
+        await releaseSheetEmail(to,input.subject,input.text);
+        return {deliveryStatus:"failed",...refusal};
+      }
+    } catch { /* the outcome is unknown, handled below */ }
+    return {deliveryStatus:"failed",note:"Google MailApp did not confirm the send. Not retried, because it may have gone out."};
   }
   const html = input.html ?? buildSooRichEmailHtml({ subject: input.subject, body: input.text.split("\n\nYour sleep journey")[0], unsubscribeUrl: input.unsubscribeUrl, confirmUrl: input.confirmUrl, journeyUrl: input.journeyUrl, live: true });
   try {
@@ -163,10 +197,10 @@ export async function sendEmail(input: SendEmailInput & { journeyUrl?: string })
         headers: input.unsubscribeUrl ? { "List-Unsubscribe": `<${input.unsubscribeUrl}>` } : undefined,
       }),
     });
-    if (!res.ok) return { deliveryStatus: "preview_only", note: `Brevo refused the email (${res.status}). Preview saved only.` };
+    if (!res.ok) return { deliveryStatus: "failed", note: `Brevo refused the email (${res.status}). Preview saved only.` };
     const json = (await res.json().catch(() => ({}))) as { messageId?: string };
     return { deliveryStatus: "sent", providerMessageId: json.messageId, note: "Sent by email through Brevo." };
   } catch {
-    return { deliveryStatus: "preview_only", note: "Brevo could not be reached. Preview saved only." };
+    return { deliveryStatus: "failed", note: "Brevo could not be reached. Preview saved only." };
   }
 }

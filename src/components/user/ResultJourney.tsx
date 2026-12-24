@@ -8,11 +8,20 @@ import { Brand, Credit, QuietMoon, Ripples, ScoreMoon, UserScreen } from "./User
 import { ResultCardView, SharePreview } from "./ResultCard";
 import { takeSavedScore } from "@/lib/ui/score-handoff";
 
+type Delivery = "accepted" | "sending" | "failed" | "unconfirmed";
+/** Heading, tag and footnote for the scorecard email. Only the provider's acceptance counts as sent. */
+const EMAIL_WORDS: Record<Delivery, [string, string, string]> = {
+  accepted: ["Your scorecard email was accepted for sending; check your inbox.", "Email accepted", "The email provider accepted the request. Inbox delivery may take a moment."],
+  sending: ["We’re sending your scorecard email now.", "Sending", "This page updates when the email provider answers."],
+  failed: ["We couldn’t send your scorecard email, so here it is instead.", "Not sent", "Your result is safe. Keep this page’s link to come back to it."],
+  unconfirmed: ["Email delivery isn’t confirmed yet. You can see your message preview below.", "Preview · unconfirmed", "This preview does not confirm that an actual email was delivered."],
+};
+
 type Me = {
   firstName: string; sleepScore: number; concern: string; quizAnswers: Record<string, string>; bedtime: string; reminderAt: string;
   referralCode: string; emailUpdates: boolean; emailConfirmed: boolean; paused: boolean; optedOut: boolean; care: boolean;
   helplines: { name: string; number: string }[]; stage: string; night2Ready: boolean;
-  welcome: { subject: string | null; body: string; delivery?: "accepted" | "unconfirmed" } | null; night2: { subject: string | null; body: string } | null;
+  welcome: { subject: string | null; body: string; delivery?: Delivery } | null; night2: { subject: string | null; body: string } | null;
   lastReply: { text: string; at: string } | null;
   temporary?: boolean;
 };
@@ -60,6 +69,16 @@ export function ResultJourney({ token }: { token: string }) {
     setScoreHandoff(prev => score === null ? (prev?.token === token ? prev : null) : { token, score });
     load();
   }, [load, token]);
+  // The answer arrives before the email is out. Check quietly; a missed check never replaces the card with an error.
+  const emailSending = me?.welcome?.delivery === "sending" && !phoneCopy;
+  useEffect(() => {
+    if (!emailSending) return;
+    const timer = setInterval(async () => {
+      const fresh = await fetch(`/api/me/${encodeURIComponent(token)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (fresh) setMe(fresh as Me);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [emailSending, token]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [view]);
   useEffect(() => { if (params.get("view") === "checkin") setView("checkin"); }, [params]);
 
@@ -145,21 +164,22 @@ export function ResultJourney({ token }: { token: string }) {
       />
     );
 
+  const [emailLine, emailTag, emailFootnote] = EMAIL_WORDS[me.welcome?.delivery ?? "unconfirmed"];
   if (view === "saved")
     return (
       <UserScreen label="You are in">
         <div className="u-top"><Brand /></div>
         <h1 className="u-h1 u-in" style={{ marginTop: 40 }}>You’re in, {me.firstName}.</h1>
-        <p className="u-sub u-center u-in">Your result is saved. {me.welcome?.delivery === "accepted" ? "Your welcome email was accepted for sending; check your inbox." : "Email delivery isn’t confirmed yet. You can see your message preview below."}</p>
+        <p className="u-sub u-center u-in">Your result is saved. {emailLine}</p>
         <article className="u-mail u-in" style={{ marginTop: 34 }} aria-label="Welcome email preview">
-          <div className="from"><span>Soo Rich   ·   Email preview</span><span className="u-demo" style={{ color: "#5b4fa0", background: "#5b4fa012", borderColor: "#5b4fa033" }}>{me.welcome?.delivery === "accepted" ? "Email accepted" : "Preview · unconfirmed"}</span></div>
+          <div className="from"><span>Soo Rich   ·   Email preview</span><span className="u-demo" style={{ color: "#5b4fa0", background: "#5b4fa012", borderColor: "#5b4fa033" }}>{emailTag}</span></div>
           {me.welcome?.subject && <h2 className="subj">{me.welcome.subject}</h2>}
           <p style={{ marginTop: me.welcome?.subject ? 0 : 12 }}>{me.welcome?.body ?? `Hi ${me.firstName}, your card is saved. Try “${ritual.title.toLowerCase()}” tonight. We’ll check in tomorrow.`}</p>
           {me.emailUpdates && !me.emailConfirmed && (
             <Link prefetch={false} href={`/confirm/${token}`} className="u-btn gold" style={{ marginTop: 18, minHeight: 46, fontSize: 15 }}>Confirm email updates</Link>
           )}
         </article>
-        <p className="u-note u-center" style={{ marginTop: 14 }}>{me.welcome?.delivery === "accepted" ? "The email provider accepted the request. Inbox delivery may take a moment." : "This preview does not confirm that an actual email was delivered."}</p>
+        <p className="u-note u-center" style={{ marginTop: 14 }}>{emailFootnote}</p>
         <div className="u-grow" />
         <button className="u-btn gold" style={{ marginTop: 24 }} onClick={() => setView("journey")}>See my journey</button>
       </UserScreen>
