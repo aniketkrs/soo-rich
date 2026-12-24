@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CircleCheck, Moon, PhoneCall } from "lucide-react";
 import { personalLine, quoteOf, reminderTime, ritualFor } from "@/lib/ui/ritual";
-import { Brand, Credit, QuietMoon, Ripples, UserScreen } from "./UserBits";
+import { Brand, Credit, QuietMoon, Ripples, ScoreMoon, UserScreen } from "./UserBits";
 import { ResultCardView, SharePreview } from "./ResultCard";
+import { takeSavedScore } from "@/lib/ui/score-handoff";
 
 type Me = {
   firstName: string; sleepScore: number; concern: string; quizAnswers: Record<string, string>; bedtime: string; reminderAt: string;
   referralCode: string; emailUpdates: boolean; emailConfirmed: boolean; paused: boolean; optedOut: boolean; care: boolean;
   helplines: { name: string; number: string }[]; stage: string; night2Ready: boolean;
-  welcome: { subject: string | null; body: string } | null; night2: { subject: string | null; body: string } | null;
+  welcome: { subject: string | null; body: string; delivery?: "accepted" | "unconfirmed" } | null; night2: { subject: string | null; body: string } | null;
   lastReply: { text: string; at: string } | null;
   temporary?: boolean;
 };
@@ -25,6 +26,8 @@ const QUICK = ["I tried it", "I slept a little better", "It took too long", "I f
 export function ResultJourney({ token }: { token: string }) {
   const params = useSearchParams();
   const [me, setMe] = useState<Me | null>(null);
+  const [scoreHandoff, setScoreHandoff] = useState<{ token: string; score: number } | null>(null);
+  const savedScore = scoreHandoff?.token === token ? scoreHandoff.score : null;
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [view, setView] = useState<View>("card");
   const [quick, setQuick] = useState<string | null>(null);
@@ -39,17 +42,24 @@ export function ResultJourney({ token }: { token: string }) {
       if (r.status === 404) {
         const copy = readPhoneCopy<Me>(token);
         if (copy) { setMe(copy); setPhoneCopy(true); setState("ok"); return; }
-        setState("missing"); return;
+        setScoreHandoff(null); setState("missing"); return;
       }
       if (!r.ok) throw new Error();
       const fresh = (await r.json()) as Me;
       if (fresh.temporary) savePhoneCopy(token, fresh); else dropPhoneCopy(token);
       setMe(fresh);
+      setScoreHandoff(null);
       setPhoneCopy(false);
       setState("ok");
-    } catch { setState("error"); }
+    } catch { setScoreHandoff(null); setState("error"); }
   }, [token]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const score = takeSavedScore(token);
+    // StrictMode can replay effects; do not erase a still-current one-shot
+    // handoff on its second mount, and never display another token's score.
+    setScoreHandoff(prev => score === null ? (prev?.token === token ? prev : null) : { token, score });
+    load();
+  }, [load, token]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [view]);
   useEffect(() => { if (params.get("view") === "checkin") setView("checkin"); }, [params]);
 
@@ -59,7 +69,7 @@ export function ResultJourney({ token }: { token: string }) {
     return (
       <UserScreen label="Loading">
         <div className="u-top"><Brand /></div>
-        <div className="u-state" role="status"><QuietMoon pulse /><h1 className="u-h1">One quiet moment…</h1><p className="u-sub">We’re getting your sleep card ready.</p></div>
+        <div className="u-state" role="status">{savedScore === null ? <><QuietMoon pulse /><h1 className="u-h1">One quiet moment…</h1><p className="u-sub">We’re getting your sleep card ready.</p></> : <><h1 className="u-h2">Your sleep score</h1><ScoreMoon score={savedScore} /><p className="u-sub">Your result is saved. Opening your sleep card…</p></>}</div>
       </UserScreen>
     );
   if (state === "missing")
@@ -140,16 +150,16 @@ export function ResultJourney({ token }: { token: string }) {
       <UserScreen label="You are in">
         <div className="u-top"><Brand /></div>
         <h1 className="u-h1 u-in" style={{ marginTop: 40 }}>You’re in, {me.firstName}.</h1>
-        <p className="u-sub u-center u-in">Your result is saved. Look out for a welcome email tonight. After your first box arrives, we’ll check in on Night 2.</p>
+        <p className="u-sub u-center u-in">Your result is saved. {me.welcome?.delivery === "accepted" ? "Your welcome email was accepted for sending; check your inbox." : "Email delivery isn’t confirmed yet. You can see your message preview below."}</p>
         <article className="u-mail u-in" style={{ marginTop: 34 }} aria-label="Welcome email preview">
-          <div className="from"><span>Soo Rich   ·   Email preview</span><span className="u-demo" style={{ color: "#5b4fa0", background: "#5b4fa012", borderColor: "#5b4fa033" }}>Demo · not sent</span></div>
+          <div className="from"><span>Soo Rich   ·   Email preview</span><span className="u-demo" style={{ color: "#5b4fa0", background: "#5b4fa012", borderColor: "#5b4fa033" }}>{me.welcome?.delivery === "accepted" ? "Email accepted" : "Preview · unconfirmed"}</span></div>
           {me.welcome?.subject && <h2 className="subj">{me.welcome.subject}</h2>}
           <p style={{ marginTop: me.welcome?.subject ? 0 : 12 }}>{me.welcome?.body ?? `Hi ${me.firstName}, your card is saved. Try “${ritual.title.toLowerCase()}” tonight. We’ll check in tomorrow.`}</p>
           {me.emailUpdates && !me.emailConfirmed && (
             <Link prefetch={false} href={`/confirm/${token}`} className="u-btn gold" style={{ marginTop: 18, minHeight: 46, fontSize: 15 }}>Confirm email updates</Link>
           )}
         </article>
-        <p className="u-note u-center" style={{ marginTop: 14 }}>This demo shows the email here. No real email was sent.</p>
+        <p className="u-note u-center" style={{ marginTop: 14 }}>{me.welcome?.delivery === "accepted" ? "The email provider accepted the request. Inbox delivery may take a moment." : "This preview does not confirm that an actual email was delivered."}</p>
         <div className="u-grow" />
         <button className="u-btn gold" style={{ marginTop: 24 }} onClick={() => setView("journey")}>See my journey</button>
       </UserScreen>

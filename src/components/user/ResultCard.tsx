@@ -46,7 +46,7 @@ export async function saveCard(score: number, line: string, r: Ritual) {
 export function ResultCardView({
   score, line, quote, ritual, saved, onShare, onContinue, continueLabel = "Continue   →", note,
 }: {
-  score: number; line: string; quote: string; ritual: Ritual; saved: "email" | "private";
+  score: number; line: string; quote: string; ritual: Ritual; saved: "email" | "private" | "unconfirmed";
   onShare: () => void; onContinue: () => void; continueLabel?: string; note?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,7 @@ export function ResultCardView({
       </section>
       <div className="u-ok" style={{ marginTop: 22, color: saved === "email" ? undefined : "var(--u-lilac)" }}>
         {saved === "email" ? <CircleCheck size={18} aria-hidden="true" /> : <Info size={18} aria-hidden="true" />}
-        {saved === "email" ? "Saved for you  ·  Email updates on" : "No email saved  ·  No messages"}
+        {saved === "email" ? "Saved for you  ·  Email updates on" : saved === "unconfirmed" ? "Local view  ·  Save not confirmed" : "No email saved  ·  No messages"}
       </div>
       {note}
       <div className="u-grow" />
